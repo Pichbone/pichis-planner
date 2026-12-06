@@ -198,6 +198,9 @@
     },
     task(todoId) {
       callPush("task", { todo_id: todoId }).catch(err => console.warn("Push:", err.message));
+    },
+    wish(wishId) {
+      callPush("wish", { wish_id: wishId }).catch(err => console.warn("Push:", err.message));
     }
   };
 })();

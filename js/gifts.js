@@ -153,6 +153,8 @@
       const { data, error } = await q.select().single();
       if (error) throw new Error(sqlHint(error));
       gf.wishes = [...gf.wishes.filter(w => w.id !== data.id), data];
+      // Neuer eigener Wunsch → die anderen bekommen eine Mitteilung
+      if (!gf.editId && data.for_user === me() && PP.notify && PP.notify.wish) PP.notify.wish(data.id);
       closeSheets(); render(); refreshTile();
       toast(gf.editId ? "Gespeichert." : gf.editFor === me() ? "Wunsch eingetragen." : "Geheime Idee gespeichert. 🤫");
     });
