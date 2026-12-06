@@ -549,11 +549,22 @@
       <div id="gift-body"></div>
      </div>
 
+     <!-- ===== Mail-Archiv ===== -->
+     <div id="view-mails" class="view" hidden>
+      <div class="note-toolbar">
+        <input type="search" id="ml-search" placeholder="Mails durchsuchen – auch in PDF-Anhängen" aria-label="Mails durchsuchen" autocomplete="off">
+      </div>
+      <div class="chips" id="ml-folders"></div>
+      <p class="muted small" id="ml-sync"></p>
+      <div id="ml-items"></div>
+     </div>
+
      <!-- ===== Dokumentenarchiv ===== -->
      <div id="view-archive" class="view" hidden>
       <div id="ar-status"></div>
       <div id="ar-dl-bar" hidden></div>
       <div class="btn-row ar-actions" id="ar-actions" hidden></div>
+      <a class="btn btn-small ml-open" id="btn-ar-mails" href="#/mails" hidden>📧 Mail-Archiv</a>
       <div class="note-toolbar">
         <input type="search" id="ar-search" placeholder="Dokumente durchsuchen – auch im Text" aria-label="Archiv durchsuchen" autocomplete="off">
         <button class="icon-btn icon-btn-accent" id="btn-ar-add" aria-label="Dokument ablegen" hidden>
@@ -1313,6 +1324,15 @@
       <button type="button" class="link" id="btn-gift-reopen" hidden>Doch noch nicht bekommen</button>
       <button type="button" class="link danger-link" id="btn-gift-delete" hidden>Löschen</button>
     </div>
+  </div>
+
+  <div id="sheet-mail" class="sheet sheet-tall" hidden role="dialog" aria-label="Mail">
+    <div class="sheet-handle"></div>
+    <div class="panel-head">
+      <h2 id="ml-sheet-title">Mail</h2>
+      <button class="icon-btn" data-close-sheet aria-label="Schließen">✕</button>
+    </div>
+    <div id="ml-detail"></div>
   </div>
 
   <div id="sheet-book" class="sheet sheet-tall" hidden role="dialog" aria-label="Buch">
@@ -2266,6 +2286,7 @@
   <script src="/js/fridge.js"></script>
   <script src="/js/car.js"></script>
   <script src="/js/gifts.js"></script>
+  <script src="/js/mails.js"></script>
   <script src="/js/today.js"></script>
 </body>
 </html>

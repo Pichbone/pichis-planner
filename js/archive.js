@@ -1413,8 +1413,10 @@
       }
       render();
       renderFooter();
+      if (PP.mailAccess) PP.mailAccess().then(ok => { const b = $("#btn-ar-mails"); if (b) b.hidden = !ok; }).catch(() => {});
       const go = PP.takePending && PP.takePending("archive");
-      if (go) {
+      if (go && go.files) { openAdd(go.files); }
+      else if (go) {
         if (!ar.docs.some(x => x.id === go.id)) {
           const { data } = await sb.from("archive_docs").select(LIST_FIELDS).eq("id", go.id).maybeSingle();
           if (data) ar.docs.push(data);

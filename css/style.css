@@ -1955,3 +1955,26 @@ body.has-bg[data-view="home"] h2 { text-shadow: 0 1px 6px color-mix(in srgb, var
 
 .bk-genre-ai { border-style: dashed; }
 .bk-genre-pick { display: grid; gap: 4px; margin-top: 12px; font-size: .9rem; }
+
+/* ===== Mail-Archiv ===== */
+.ml-open { margin: 0 0 10px; display: inline-flex; }
+.ml-list { list-style: none; margin: 0; padding: 0; }
+.ml-item { width: 100%; display: grid; gap: 2px; text-align: left; padding: 10px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.ml-top { display: flex; justify-content: space-between; gap: 8px; }
+.ml-from { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-date { color: var(--muted); font-size: .82rem; white-space: nowrap; }
+.ml-subj { font-size: .93rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-snip { font-size: .8rem; color: var(--muted); line-height: 1.35; }
+.ml-snip mark, .ml-subj mark { background: rgba(224, 112, 63, .25); color: inherit; }
+.ml-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.ml-tag { font-size: .72rem; padding: 1px 7px; border-radius: 99px; background: var(--surface-2); }
+.ml-meta { display: grid; gap: 3px; font-size: .88rem; padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 8px; overflow-wrap: anywhere; }
+.ml-meta .muted { display: inline-block; min-width: 46px; }
+.ml-files { display: grid; gap: 6px; margin: 8px 0; }
+.ml-file { display: flex; gap: 6px; align-items: center; }
+.ml-file-open { flex: 1; min-width: 0; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: .88rem; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-view { margin: 6px 0; }
+.ml-body { white-space: pre-wrap; font-size: .92rem; line-height: 1.45; overflow-wrap: anywhere; padding: 4px 0 10px; }
+.ml-frame { width: 100%; min-height: 300px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.ml-tags-edit { display: grid; gap: 4px; font-size: .88rem; margin-top: 10px; }
+.ml-actions { margin-top: 10px; }
