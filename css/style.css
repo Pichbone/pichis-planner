@@ -2019,3 +2019,23 @@ body.has-bg[data-view="home"] h2 { text-shadow: 0 1px 6px color-mix(in srgb, var
 .ml-doc-kind { font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--surface-2); }
 .ml-doc-subj { font-weight: 600; overflow-wrap: anywhere; }
 .ml-doc .btn-row { margin-top: 4px; align-items: center; }
+
+/* ---------- Teilnehmer aus Kontakten (Termine, Aufgaben) ---------- */
+.pt-box { display: flex; flex-direction: column; gap: 8px; }
+.pt-list { list-style: none; margin: 0; padding: 0; }
+.pt-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.pt-row:last-child { border-bottom: 0; }
+.pt-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pt-name { font-weight: 500; font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-sub { font-size: .78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-row select { width: auto; max-width: 48%; padding: 6px 10px; font-size: 16px; } /* 16px: kein Zoom auf dem iPhone */
+.pt-row .pt-mail { max-width: 100%; padding: 3px 8px; margin-top: 2px; color: var(--muted); }
+.pt-search { position: relative; }
+.pt-input { width: 100%; }
+.pt-hits { top: calc(100% + 2px); }
+.pt-hits li[data-hit] { display: flex; flex-direction: column; gap: 1px; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.pt-hits li[data-hit]:hover, .pt-hits li.active { background: var(--green-soft); }
+.pt-empty { padding: 9px 10px; }
+.pt-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 10px 0 14px; }
+.pt-actions p:empty { display: none; }
+.todo-contacts-block { display: flex; flex-direction: column; gap: 8px; }

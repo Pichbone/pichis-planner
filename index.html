@@ -877,6 +877,10 @@
       <label>Notiz
         <textarea name="notes" rows="3" maxlength="2000"></textarea>
       </label>
+      <div class="todo-contacts-block">
+        <span class="field-label">Kontakte</span>
+        <div id="todo-contacts"></div>
+      </div>
       <div class="todo-tags-block">
         <span class="field-label">Tags</span>
         <div class="chip-wrap" id="todo-edit-tags"></div>
@@ -994,6 +998,13 @@
     <div class="chip-wrap" id="ev-members"></div>
     <p class="muted small" id="ev-series-hint" hidden>Tags und Personen gelten für alle Termine dieser Serie.</p>
     <p class="muted small">Ausgewählte Familienmitglieder sehen den Termin in Pichis Planner, auch wenn der Kalender sonst nicht freigegeben ist.</p>
+
+    <h3 class="sheet-sub">Teilnehmer aus Kontakten</h3>
+    <div id="ev-contacts"></div>
+    <div class="pt-actions">
+      <button type="button" class="btn btn-small" id="btn-invite-event" hidden>📧 Einladung senden</button>
+      <p class="muted small" id="ev-invite-hint"></p>
+    </div>
 
     <button type="button" class="btn btn-primary btn-block" id="btn-save-event">Speichern</button>
     <button type="button" class="link danger-link ev-delete" id="btn-delete-event" hidden>Termin löschen</button>
@@ -2369,6 +2380,7 @@
   <script src="/js/tiles.js"></script>
   <script src="/js/repeat.js"></script>
   <script src="/js/shopping.js"></script>
+  <script src="/js/participants.js"></script>
   <script src="/js/todos.js"></script>
   <script src="/js/calendar.js"></script>
   <script src="/js/media.js"></script>

@@ -598,6 +598,7 @@
 
     renderEventPickers();
     $("#form-new-tag").reset();
+    loadEventContacts(ev);
     openSheet("sheet-event");
   }
 
@@ -645,6 +646,9 @@
 
     renderEventPickers();
     $("#form-new-tag").reset();
+    ptEvent.set([]);
+    $("#btn-invite-event").hidden = true;
+    $("#ev-invite-hint").textContent = "Einladungen kannst du verschicken, sobald der Termin gespeichert ist.";
     openSheet("sheet-event");
     setTimeout(() => f.title.focus(), 50);
   }
@@ -719,6 +723,62 @@
       f.reset();
       renderEventPickers();
     });
+  });
+
+  // ---------- Teilnehmer aus Kontakten ----------
+  const ptEvent = PP.participants.mount({ box: $("#ev-contacts"), kind: "event" });
+
+  async function loadEventContacts(ev) {
+    ptEvent.set([]);
+    $("#btn-invite-event").hidden = false;
+    $("#ev-invite-hint").textContent = ev.recurring ? "Bei Serien wird nur dieser eine Termin verschickt." : "";
+    try {
+      const rows = await PP.participants.loadFor("event", ev.uid);
+      if (cal.editing && cal.editing.ev === ev) ptEvent.set(rows);
+    } catch (err) {
+      $("#ev-invite-hint").textContent = err.message;
+    }
+  }
+
+  const saveContacts = uid => PP.participants.saveFor("event", uid, ptEvent.get());
+
+  $("#btn-invite-event").addEventListener("click", async () => {
+    const ed = cal.editing;
+    if (!ed || !ed.ev) return;
+    const ev = ed.ev;
+    const rows = ptEvent.get();
+    const withMail = rows.filter(r => r.email);
+    if (!rows.length) { toast("Füge zuerst Teilnehmer aus deinen Kontakten hinzu."); return; }
+    if (!withMail.length) { toast("Keiner der Teilnehmer hat eine E-Mail-Adresse.", true); return; }
+    let targets = withMail.filter(r => r.status === "offen");
+    if (!targets.length) {
+      if (!confirm(`Alle Teilnehmer wurden schon eingeladen. Die Einladung erneut an ${withMail.length} ${withMail.length === 1 ? "Person" : "Personen"} senden?`)) return;
+      targets = withMail;
+    }
+    const btn = $("#btn-invite-event");
+    btn.disabled = true;
+    btn.textContent = "Sendet …";
+    try {
+      await saveContacts(ev.uid);
+      const res = await PP.participants.sendInvite(ev, targets);
+      if (res.via === "server") {
+        const now = new Date().toISOString();
+        const sent = new Set(targets.filter(r => !res.failed.includes(r.email)).map(r => r.contact_id));
+        const next = rows.map(r => sent.has(r.contact_id)
+          ? { ...r, status: r.status === "offen" ? "eingeladen" : r.status, invited_at: now } : r);
+        await PP.participants.saveFor("event", ev.uid, next);
+        ptEvent.set(next);
+        toast(`Einladung an ${res.count} ${res.count === 1 ? "Person" : "Personen"} verschickt.` +
+          (res.failed.length ? ` Nicht zugestellt: ${res.failed.join(", ")}` : ""), res.failed.length > 0);
+      } else {
+        toast("Dein Mailprogramm ist geöffnet. Den Status setzt du hier, sobald die Mail raus ist.");
+      }
+    } catch (err) {
+      toast(err.message || PP.translateError(err), true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "📧 Einladung senden";
+    }
   });
 
   async function saveMeta(calendarId, uid) {
@@ -919,6 +979,7 @@
     try {
       if (ed.mode === "view") {
         await saveMeta(ed.ev.calendar_id, ed.ev.uid);
+        await saveContacts(ed.ev.uid);
         closeSheets();
         render();
         return;
@@ -932,11 +993,16 @@
         storageSet("pp_cal_last", p.calendar_id);
         storageSet("pp_cal_alarm", p.alarm);
         await saveMeta(r.calendar_id, r.uid);
-        toast("Termin angelegt – er erscheint auch im Apple-Kalender.");
+        const guests = ptEvent.get();
+        await saveContacts(r.uid);
+        toast(guests.some(g => g.email)
+          ? "Termin angelegt. Zum Einladen den Termin öffnen und „Einladung senden“ tippen."
+          : "Termin angelegt – er erscheint auch im Apple-Kalender.");
       } else {
         const ev = ed.ev;
         const r = await callIcloud("update", { ...p, calendar_id: ev.calendar_id, href: ev.href, etag: ev.etag });
         await saveMeta(ev.calendar_id, ev.uid);
+        await saveContacts(ev.uid);
         toast(r.series ? "Serie aktualisiert." : "Termin gespeichert.");
       }
 
@@ -965,6 +1031,7 @@
     try {
       await callIcloud("delete", { calendar_id: ev.calendar_id, href: ev.href, etag: ev.etag, uid: ev.uid });
       cal.metas.delete(ev.calendar_id + "|" + ev.uid);
+      await PP.participants.saveFor("event", ev.uid, []).catch(() => {});
       cal.cache.clear();
       closeSheets();
       toast("Termin gelöscht.");
