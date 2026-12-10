@@ -148,7 +148,7 @@
         <a class="news-item" href="${escapeHtml(it.link)}" target="_blank" rel="noopener" data-news-i="${i}">
           ${safe(it.image) ? `<img class="news-img" src="${escapeHtml(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
           <span class="news-text">
-            <span class="news-meta">${escapeHtml(it.source)}${it.published ? ` · ${escapeHtml(ago(it.published))}` : ""}</span>
+            <span class="news-meta">${it.kind === "telegram" || /^https:\/\/t\.me\//.test(it.link || "") ? "✈️ " : ""}${escapeHtml(it.source)}${it.published ? ` · ${escapeHtml(ago(it.published))}` : ""}</span>
             <span class="news-title">${escapeHtml(it.title)}</span>
             ${it.teaser ? `<span class="news-teaser">${escapeHtml(it.teaser)}</span>` : ""}
           </span>
@@ -331,6 +331,8 @@
       ? feedCats().map(c => `<li class="rss-cat">${escapeHtml(c)}</li>` + nw.feeds.filter(f => f.category === c).map(f => {
           let host = "";
           try { host = new URL(f.site_url || f.url).hostname.replace(/^www\./, ""); } catch { /* egal */ }
+          const tg = (String(f.url).match(/^https:\/\/t\.me\/s\/([A-Za-z0-9_]+)/) || [])[1];
+          if (tg) host = `✈️ Telegram @${tg}`;
           const mine = f.created_by === uid();
           return `<li class="rss-feed">
             <span class="rss-feed-text">
@@ -372,7 +374,9 @@
       const s = $("#form-rss-save");
       s.title.value = (r.title || "").slice(0, 120);
       if (!s.category.value) s.category.value = nw.cat.startsWith("f:") ? nw.cat.slice(2) : "Meine Feeds";
-      $("#rss-found-info").textContent = `Gefunden: ${r.url}${r.count ? ` · ${r.count} Artikel` : ""}`;
+      $("#rss-found-info").textContent = r.kind === "telegram"
+        ? `✈️ Telegram-Kanal gefunden: ${r.site_url || r.url}${r.count ? ` · ${r.count} Beiträge` : ""}`
+        : `Gefunden: ${r.url}${r.count ? ` · ${r.count} Artikel` : ""}`;
       $("#rss-found").hidden = false;
     } catch (err) {
       resetFound();
