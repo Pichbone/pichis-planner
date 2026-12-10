@@ -290,6 +290,7 @@
     $("#btn-new-code").hidden = state.role !== "owner";
     $("#form-profile").name.value = state.profile.display_name;
     renderDigestSettings();
+    renderWeeklySettings();
     $("#app-version").textContent = cfg.APP_VERSION;
 
     renderInstallHint();
@@ -521,6 +522,57 @@
       btn.textContent = label;
     }
   }
+  // ---------- Wochenrückblick (Schritt 52) ----------
+  function renderWeeklySettings() {
+    const f = $("#form-weekly");
+    const p = state.profile || {};
+    f.enabled.checked = !!p.weekly_enabled;
+    f.day.value = String(p.weekly_day ?? 0);
+    f.time.value = String(p.weekly_time || "18:00").slice(0, 5);
+    f.ai.checked = p.weekly_ai !== false;
+    $("#weekly-options").hidden = !f.enabled.checked;
+  }
+  $("#form-weekly").enabled.addEventListener("change", e => { $("#weekly-options").hidden = !e.target.checked; });
+  $("#form-weekly").addEventListener("submit", e => {
+    e.preventDefault();
+    const f = e.target;
+    withBusy(f, async () => {
+      const now = new Date();
+      const day = Number(f.day.value) || 0, time = f.time.value || "18:00";
+      const nowHm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      const update = { weekly_enabled: f.enabled.checked, weekly_day: day, weekly_time: time, weekly_ai: f.ai.checked,
+        // heute schon vorbei? Dann erst nächste Woche
+        weekly_last_sent: (now.getDay() === day && time <= nowHm) ? today : null };
+      const { error } = await sb.from("profiles").update(update).eq("id", state.session.user.id);
+      if (error) {
+        if (/weekly_/.test(error.message || "")) throw new Error("Bitte zuerst das SQL aus Schritt 52 in Supabase ausführen.");
+        throw error;
+      }
+      Object.assign(state.profile, update);
+      const names = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+      toast(f.enabled.checked ? `Gespeichert – der Wochenrückblick kommt jeden ${names[day]} gegen ${time} Uhr.` : "Gespeichert – kein Wochenrückblick mehr.");
+    });
+  });
+  $("#btn-weekly-test").addEventListener("click", async e => {
+    const btn = e.currentTarget, label = btn.textContent;
+    btn.disabled = true; btn.textContent = "Wird gesendet …";
+    try {
+      const { data, error } = await sb.functions.invoke("digest", { body: { action: "weekly_test" } });
+      if (error) {
+        let msg = error.message;
+        try { const raw = await error.context.text(); try { const j = JSON.parse(raw); msg = j.error || j.message || raw; } catch { if (raw) msg = raw.slice(0, 200); } } catch { /* egal */ }
+        throw new Error(msg);
+      }
+      if (!data || !data.sent) throw new Error("Die Funktion „digest“ kennt den Wochenrückblick noch nicht – bitte den neuen Code deployen.");
+      toast(`Wochenrückblick an ${data.to} gesendet.`);
+    } catch (err) {
+      toast(translateError(err), true);
+    } finally {
+      btn.disabled = false; btn.textContent = label;
+    }
+  });
+
   $("#btn-digest-test").addEventListener("click", e => digestTest(e.currentTarget, "today"));
   $("#btn-digest-test2").addEventListener("click", e => digestTest(e.currentTarget, "tomorrow"));
 
