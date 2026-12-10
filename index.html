@@ -239,6 +239,11 @@
           <div class="tile-name">Auto</div>
           <div class="tile-status" id="tile-car-status">Tankbuch</div>
         </a>
+        <a class="tile tile-active tile-contacts" href="#/kontakte">
+          <div class="tile-icon">📇</div>
+          <div class="tile-name">Kontakte</div>
+          <div class="tile-status" id="tile-ct-status">Adressbuch</div>
+        </a>
         <a class="tile tile-active tile-gifts" href="#/wuensche">
           <div class="tile-icon">🎁</div>
           <div class="tile-name">Wünsche</div>
@@ -541,6 +546,20 @@
      <div id="view-car" class="view" hidden>
       <div class="chips" id="car-chips"></div>
       <div id="car-body"></div>
+     </div>
+
+     <!-- ===== Kontakte ===== -->
+     <div id="view-contacts" class="view" hidden>
+      <div class="note-toolbar">
+        <input type="search" id="ct-search" placeholder="Name, Ort oder Nummer" aria-label="Kontakte durchsuchen" autocomplete="off">
+        <button class="btn btn-primary btn-small" id="btn-ct-new">＋ Kontakt</button>
+      </div>
+      <div class="chips" id="ct-groups"></div>
+      <div id="ct-list"></div>
+      <div class="btn-row ct-foot">
+        <button type="button" class="link small" id="btn-ct-import">📥 vCard importieren</button>
+        <button type="button" class="link small" id="btn-ct-export">📤 Angezeigte als vCard exportieren</button>
+      </div>
      </div>
 
      <!-- ===== Wunschliste ===== -->
@@ -1301,6 +1320,67 @@
       <button type="submit" class="btn btn-primary btn-block">Speichern</button>
     </form>
     <div class="note-actions"><span></span><button type="button" class="link danger-link" id="btn-car-delete" hidden>Auto löschen</button></div>
+  </div>
+
+  <div id="sheet-contact" class="sheet sheet-tall" hidden role="dialog" aria-label="Kontakt">
+    <div class="sheet-handle"></div>
+    <div class="panel-head">
+      <h2 id="ct-sheet-title">Kontakt</h2>
+      <button class="icon-btn" data-close-sheet aria-label="Schließen">✕</button>
+    </div>
+    <div id="ct-detail"></div>
+    <div id="ct-form-wrap" hidden>
+      <form id="form-contact" class="form" autocomplete="off">
+        <div class="form-row form-row-even">
+          <label>Vorname <input type="text" name="first_name" maxlength="80"></label>
+          <label>Nachname <input type="text" name="last_name" maxlength="80"></label>
+        </div>
+        <label>Firma / Praxis <input type="text" name="company" maxlength="120" placeholder="optional"></label>
+        <div class="form-row form-row-even">
+          <label>Gruppe <select name="grp">
+            <option value="familie">👨‍👩‍👧 Familie</option><option value="freunde">🤝 Freunde</option><option value="handwerker">🔧 Handwerker</option>
+            <option value="aerzte">🩺 Ärzte</option><option value="schule">🏫 Schule &amp; Kita</option><option value="behoerden">🏛️ Behörden</option>
+            <option value="arbeit">💼 Arbeit</option><option value="sonstiges">📇 Sonstiges</option></select></label>
+          <label class="switch ct-favsw"><input type="checkbox" name="favorite"><span>⭐ Favorit</span></label>
+        </div>
+        <div class="ct-group-label">Telefon</div>
+        <div id="ct-phones"></div>
+        <button type="button" class="link small" data-ct-add="phone">+ Nummer</button>
+        <div class="ct-group-label">E-Mail</div>
+        <div id="ct-emails"></div>
+        <button type="button" class="link small" data-ct-add="mail">+ Adresse</button>
+        <label>Straße <input type="text" name="street" maxlength="160" autocomplete="off"></label>
+        <div class="form-row ct-zipcity">
+          <label>PLZ <input type="text" name="zip" maxlength="12" inputmode="numeric"></label>
+          <label>Ort <input type="text" name="city" maxlength="80"></label>
+        </div>
+        <label>Land <span class="hint">(optional)</span><input type="text" name="country" maxlength="60"></label>
+        <label>Geburtstag <span class="hint">(TT.MM.JJJJ, Jahr optional)</span><input type="text" name="birthday" placeholder="z. B. 12.3.1980" inputmode="numeric"></label>
+        <label class="switch"><input type="checkbox" name="to_birthdays" checked><span>🎂 In „Geburtstage“ übernehmen (mit Erinnerung)</span></label>
+        <label>Notiz <textarea name="note" rows="2" maxlength="2000" placeholder="z. B. Sprechzeiten, Kundennummer beim Handwerker"></textarea></label>
+        <button type="submit" class="btn btn-primary btn-block">Speichern</button>
+      </form>
+      <div class="note-actions">
+        <button type="button" class="link" id="btn-ct-cancel">Abbrechen</button>
+        <button type="button" class="link danger-link" id="btn-ct-delete" hidden>Löschen</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="sheet-ct-import" class="sheet" hidden role="dialog" aria-label="vCard importieren">
+    <div class="sheet-handle"></div>
+    <div class="panel-head">
+      <h2>📥 Kontakte importieren</h2>
+      <button class="icon-btn" data-close-sheet aria-label="Schließen">✕</button>
+    </div>
+    <p class="small"><strong>iPhone:</strong> In der App Kontakte die gewünschten Kontakte antippen → „Kontakt teilen“ → „In Dateien sichern“. Mehrere auf einmal: Kontakte-App → Listen → Liste lange drücken → „Exportieren“.</p>
+    <p class="small"><strong>Mac:</strong> In Kontakte die gewünschten markieren → Ablage → Exportieren → vCard exportieren.</p>
+    <label class="form">Gruppe für die importierten Kontakte <select id="ct-import-grp">
+      <option value="sonstiges">📇 Sonstiges</option><option value="familie">👨‍👩‍👧 Familie</option><option value="freunde">🤝 Freunde</option>
+      <option value="handwerker">🔧 Handwerker</option><option value="aerzte">🩺 Ärzte</option><option value="schule">🏫 Schule &amp; Kita</option>
+      <option value="behoerden">🏛️ Behörden</option><option value="arbeit">💼 Arbeit</option></select></label>
+    <label class="btn btn-primary btn-block ct-file-btn">📎 vCard-Datei (.vcf) auswählen<input type="file" id="ct-import-file" accept=".vcf,text/vcard,text/x-vcard" hidden></label>
+    <p class="muted small">Kontakte mit gleichem Namen werden übersprungen. Alle im Haushalt sehen die übernommenen Kontakte.</p>
   </div>
 
   <div id="sheet-gift" class="sheet" hidden role="dialog" aria-label="Wunsch">
@@ -2287,6 +2367,7 @@
   <script src="/js/car.js"></script>
   <script src="/js/gifts.js"></script>
   <script src="/js/mails.js"></script>
+  <script src="/js/contacts.js"></script>
   <script src="/js/today.js"></script>
 </body>
 </html>

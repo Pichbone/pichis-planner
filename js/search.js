@@ -24,7 +24,8 @@
     { key: "recipes", icon: "🍽️", label: "Rezepte" },
     { key: "books", icon: "📚", label: "Bücher" },
     { key: "birthdays", icon: "🎂", label: "Geburtstage" },
-    { key: "trips", icon: "🧳", label: "Urlaub" }
+    { key: "trips", icon: "🧳", label: "Urlaub" },
+    { key: "contacts", icon: "📇", label: "Kontakte" }
   ];
 
   // ---------- Hilfen ----------
@@ -118,6 +119,14 @@
       if (error) throw error;
       return data.map(t => ({ id: t.id, title: t.title, sub: t.is_template ? "Vorlage" : fmtDay(t.start_date), href: "#/urlaub/" + t.id }));
     },
+    async contacts(q) {
+      const s = safe(q);
+      const { data, error } = await sb.from("contacts").select("id, first_name, last_name, company, city, phones")
+        .eq("household_id", hid()).or(`first_name.ilike.*${s}*,last_name.ilike.*${s}*,company.ilike.*${s}*,city.ilike.*${s}*,note.ilike.*${s}*`).limit(25);
+      if (error) throw error;
+      return data.map(c => ({ id: c.id, title: [c.first_name, c.last_name].filter(Boolean).join(" ") || c.company, sub: [c.first_name || c.last_name ? c.company : "", (c.phones || [])[0] && c.phones[0].value, c.city].filter(Boolean).join(" · "),
+        open: { mod: "contacts", hash: "#/kontakte", id: c.id } }));
+    },
     // Termine kommen live aus den Kalendern: einmal laden (90 Tage zurück, 1 Jahr voraus), dann lokal filtern
     async events(q) {
       if (!se.events || Date.now() - se.eventsAt > 10 * 60000) {
@@ -171,7 +180,7 @@
     if (q.length < 2) {
       let recent = [];
       try { recent = JSON.parse(storageGet(RECENT_KEY) || "[]"); } catch { /* egal */ }
-      box.innerHTML = `<p class="muted small">Durchsucht Aufgaben, Termine, Notizen, Wiki, Archiv (auch den Text in PDFs), Rezepte, Bücher, Geburtstage und Urlaub.</p>
+      box.innerHTML = `<p class="muted small">Durchsucht Aufgaben, Termine, Notizen, Wiki, Archiv (auch den Text in PDFs), Rezepte, Bücher, Geburtstage, Urlaub und Kontakte.</p>
         ${recent.length ? `<h4 class="cal-sub">Zuletzt gesucht</h4><div class="chips">${recent.map(r => `<button class="chip" data-se-recent="${escapeHtml(r)}">${escapeHtml(r)}</button>`).join("")}</div>` : ""}`;
       return;
     }

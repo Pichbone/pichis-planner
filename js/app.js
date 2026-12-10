@@ -228,7 +228,8 @@
     "suche": { id: "search", title: "Suche", module: "search" },
     "auto": { id: "car", title: "Auto", module: "car" },
     "wuensche": { id: "gifts", title: "Wunschliste", module: "gifts" },
-    "mails": { id: "mails", title: "Mail-Archiv", module: "mails" }
+    "mails": { id: "mails", title: "Mail-Archiv", module: "mails" },
+    "kontakte": { id: "contacts", title: "Kontakte", module: "contacts" }
   };
   let activeView = null;
 
