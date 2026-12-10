@@ -592,6 +592,7 @@
   }
 
   function openAdd(files = []) {
+    ar.mailDoc = null;
     ar.editing = null;
     ar.pending = [...files];
     ar.draftTags = new Set();
@@ -831,6 +832,8 @@
       }
       closeSheets();
       toast(done === 1 ? "Dokument abgelegt." : `${done} Dokumente abgelegt.`);
+      // kam aus einer Mail → dort als abgelegt merken
+      if (done && ar.mailDoc) { const id = ar.mailDoc; ar.mailDoc = null; markMail(id, "abgelegt"); }
     });
   });
 
@@ -1396,6 +1399,136 @@
     renderDeadlineSheet(); renderDeadlineBar();
   }
 
+
+  // =========================================================
+  // Dokumente aus dem Mail-Archiv (Schritt 51)
+  // Neue Mails mit PDF-Anhang werden auf Rechnungen, Verträge, Bescheide …
+  // geprüft (ohne KI, kostenlos). Treffer stehen oben im Archiv zum Ablegen.
+  // =========================================================
+  const MAIL_KINDS = [
+    ["Mahnung", /mahnung|zahlungserinnerung|payment reminder|overdue/i],
+    ["Kündigung", /kündigung|kuendigung|kündigungsbestätigung/i],
+    ["Rechnung", /rechnung|invoice|receipt|quittung|zahlungsbeleg|kaufbeleg|beleg\b|gutschrift|rechnungs-?nr|bill\b/i],
+    ["Vertrag", /vertrag|vertragsunterlagen|vertragsbestätigung|police|versicherungsschein|nachtrag|auftragsbestätigung|vertragsänderung|mietvertrag/i],
+    ["Bescheid", /bescheid|finanzamt|steuer-?id|steuerbescheid|behörde|stadtverwaltung|kreisverwaltung|bußgeld|amtsgericht|rentenversicherung|krankenkasse/i],
+    ["Abrechnung", /abrechnung|kontoauszug|jahresabrechnung|nebenkosten|lohn|gehalt|entgelt|depotauszug|beitragsrechnung|verbrauchsabrechnung/i],
+    ["Bestätigung", /bestätigung|bestaetigung|confirmation|zusage|buchungsbestätigung|anmeldebestätigung/i],
+  ];
+  const isDocFile = n => /\.(pdf)$/i.test(String(n || ""));
+
+  async function scanMails() {
+    if (ar.mailScanning) return;
+    ar.mailScanning = true;
+    try {
+      // Beim allerersten Mal: ältere Mails (über 90 Tage) nicht nachträglich vorschlagen
+      if (storageGet("pp_maildoc_init") !== "1") {
+        const cut = new Date(Date.now() - 90 * 864e5).toISOString();
+        const { error } = await sb.from("mail_archive").update({ doc_checked: true }).lt("sent_at", cut).eq("doc_checked", false);
+        if (error) { if (/doc_checked|doc_state|column/.test(error.message || "")) return; throw error; }
+        storageSet("pp_maildoc_init", "1");
+      }
+      for (let round = 0; round < 5; round++) {
+        const { data, error } = await sb.from("mail_archive").select("id, subject, from_addr, attachment_names, attachment_text")
+          .eq("doc_checked", false).eq("has_attachments", true).order("sent_at", { ascending: false }).limit(150);
+        if (error) { if (/doc_checked|column/.test(error.message || "")) return; throw error; }
+        if (!data.length) break;
+        const hits = new Map();
+        for (const m of data) {
+          const names = (m.attachment_names || []).filter(isDocFile);
+          if (!names.length) continue;
+          const hay = `${m.subject || ""} ${names.join(" ")} ${String(m.attachment_text || "").slice(0, 4000)}`;
+          const kind = (MAIL_KINDS.find(([, rx]) => rx.test(hay)) || [])[0];
+          if (kind) hits.set(m.id, kind);
+        }
+        for (const [kind] of MAIL_KINDS) {
+          const ids = [...hits].filter(([, k]) => k === kind).map(([id]) => id);
+          if (ids.length) await sb.from("mail_archive").update({ doc_state: "offen", doc_kind: kind, doc_checked: true }).in("id", ids);
+        }
+        const rest = data.map(m => m.id).filter(id => !hits.has(id));
+        if (rest.length) await sb.from("mail_archive").update({ doc_checked: true }).in("id", rest);
+        if (data.length < 150) break;
+      }
+      // Mails ohne Anhang brauchen keine Prüfung
+      await sb.from("mail_archive").update({ doc_checked: true }).eq("doc_checked", false).eq("has_attachments", false);
+      await loadMailDocs();
+    } catch (err) {
+      console.warn("Mail-Dokumente:", err);
+    } finally {
+      ar.mailScanning = false;
+    }
+  }
+
+  async function loadMailDocs() {
+    const { data, error } = await sb.from("mail_archive").select("id, subject, from_addr, sent_at, attachment_names, doc_kind")
+      .eq("doc_state", "offen").order("sent_at", { ascending: false }).limit(200);
+    ar.mailDocs = error ? [] : data;
+    renderMailBar();
+    if (!$("#sheet-ar-maildocs").hidden) renderMailDocs();
+  }
+
+  function renderMailBar() {
+    const box = $("#ar-mail-bar");
+    if (!box) return;
+    const n = (ar.mailDocs || []).length;
+    box.hidden = !n;
+    box.innerHTML = n ? `<button type="button" class="ar-recipe-bar ml-doc-bar" id="btn-ar-maildocs"><span>📧 <strong>${n} Dokument${n === 1 ? "" : "e"}</strong> in deinen Mails gefunden – ablegen?</span><span>›</span></button>` : "";
+  }
+
+  const mailFrom = s => { const m = String(s || "").match(/^\s*"?([^"<]+?)"?\s*</); return m ? m[1].trim() : String(s || "").split(",")[0].trim(); };
+  function renderMailDocs() {
+    const list = ar.mailDocs || [];
+    $("#ar-maildocs-body").innerHTML = list.length ? `<p class="muted small">Erkannt an Betreff, Anhang und PDF-Text. „Ablegen“ öffnet das gewohnte Ablegen mit dem PDF – die KI füllt Titel, Kategorie und Fristen aus.</p>
+      <ul class="ml-doc-list">${list.map(m => `<li class="ml-doc">
+        <div class="ml-doc-top"><span class="ml-doc-kind">${escapeHtml(m.doc_kind || "Dokument")}</span><span class="muted small">${m.sent_at ? new Date(m.sent_at).toLocaleDateString("de-DE") : ""}</span></div>
+        <div class="ml-doc-subj">${escapeHtml(m.subject || "(kein Betreff)")}</div>
+        <div class="muted small">${escapeHtml(mailFrom(m.from_addr))} · 📎 ${escapeHtml((m.attachment_names || []).filter(isDocFile).join(", "))}</div>
+        <div class="btn-row"><button type="button" class="btn btn-primary btn-small" data-md-take="${escapeHtml(m.id)}">🗄️ Ablegen</button>
+          <button type="button" class="link small" data-md-skip="${escapeHtml(m.id)}">Kein Dokument – ignorieren</button></div></li>`).join("")}</ul>
+      <p class="small"><button type="button" class="link" id="btn-md-skipall">Alle ${list.length} ignorieren</button></p>`
+      : `<div class="empty"><div class="empty-icon">✅</div><p><strong>Alles erledigt.</strong></p><p class="muted small">Neue Rechnungen und Verträge aus deinen Mails erscheinen hier automatisch.</p></div>`;
+  }
+
+  async function markMail(id, state) {
+    const ids = Array.isArray(id) ? id : [id];
+    const { error } = await sb.from("mail_archive").update({ doc_state: state }).in("id", ids);
+    if (error) { toast(translateError(error), true); return false; }
+    ar.mailDocs = (ar.mailDocs || []).filter(m => !ids.includes(m.id));
+    renderMailBar();
+    if (!$("#sheet-ar-maildocs").hidden) renderMailDocs();
+    return true;
+  }
+
+  async function takeMail(id, btn) {
+    if (!PP.mailTools) { toast("Bitte die App neu laden.", true); return; }
+    btn.disabled = true; btn.textContent = "Mail wird geladen …";
+    try {
+      const m = PP.mailTools.parseEml(await PP.mailTools.fetchEml(id));
+      let parts = m.files.filter(f => !f.inline && (isDocFile(f.name) || /pdf/i.test(f.type)));
+      if (!parts.length) parts = m.files.filter(f => !f.inline && f.bytes.length > 5000);
+      if (!parts.length) throw new Error("In dieser Mail ist kein Anhang zum Ablegen.");
+      const files = parts.slice(0, 5).map(f => new File([f.bytes], f.name, { type: f.type || "application/pdf" }));
+      closeSheets();
+      openAdd(files);
+      ar.mailDoc = id;
+    } catch (err) {
+      toast(err.message, true);
+      btn.disabled = false; btn.textContent = "🗄️ Ablegen";
+    }
+  }
+
+  $("#ar-mail-bar").addEventListener("click", e => {
+    if (!e.target.closest("#btn-ar-maildocs")) return;
+    renderMailDocs();
+    openSheet("sheet-ar-maildocs");
+  });
+  $("#ar-maildocs-body").addEventListener("click", async e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.mdTake) { takeMail(b.dataset.mdTake, b); return; }
+    if (b.dataset.mdSkip) { markMail(b.dataset.mdSkip, "ignoriert"); return; }
+    if (b.id === "btn-md-skipall" && confirm("Alle gefundenen Mails ignorieren? Sie bleiben im Mail-Archiv, werden hier aber nicht mehr vorgeschlagen.")) markMail((ar.mailDocs || []).map(m => m.id), "ignoriert");
+  });
+
   // ---------- Modul ----------
   PP.modules.archive = {
     async enter() {
@@ -1413,7 +1546,7 @@
       }
       render();
       renderFooter();
-      if (PP.mailAccess) PP.mailAccess().then(ok => { const b = $("#btn-ar-mails"); if (b) b.hidden = !ok; }).catch(() => {});
+      if (PP.mailAccess) PP.mailAccess().then(ok => { const b = $("#btn-ar-mails"); if (b) b.hidden = !ok; if (ok) scanMails(); }).catch(() => {});
       const go = PP.takePending && PP.takePending("archive");
       if (go && go.files) { openAdd(go.files); }
       else if (go) {

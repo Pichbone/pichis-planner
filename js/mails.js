@@ -306,6 +306,9 @@
     toast("Tags gespeichert.");
   });
 
+  // Für das Archiv (Dokumente aus Mails ablegen)
+  PP.mailTools = { fetchEml, parseEml };
+
   PP.modules.mails = {
     async enter() {
       ml.active = true;

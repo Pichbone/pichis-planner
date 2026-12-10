@@ -2010,3 +2010,12 @@ body.has-bg[data-view="home"] h2 { text-shadow: 0 1px 6px color-mix(in srgb, var
 .ct-zipcity { grid-template-columns: 100px 1fr; }
 .ct-favsw { align-self: end; margin-bottom: 6px; }
 .ct-file-btn { text-align: center; margin: 10px 0; cursor: pointer; }
+
+/* ===== Dokumente aus Mails ===== */
+.ml-doc-bar { width: 100%; border: 1px solid var(--accent, #2F5D50); background: rgba(47, 93, 80, .08); color: var(--ink); font: inherit; text-align: left; cursor: pointer; margin-bottom: 8px; }
+.ml-doc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ml-doc { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); display: grid; gap: 4px; }
+.ml-doc-top { display: flex; justify-content: space-between; align-items: center; }
+.ml-doc-kind { font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--surface-2); }
+.ml-doc-subj { font-weight: 600; overflow-wrap: anywhere; }
+.ml-doc .btn-row { margin-top: 4px; align-items: center; }

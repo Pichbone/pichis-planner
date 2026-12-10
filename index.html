@@ -584,6 +584,7 @@
       <div id="ar-dl-bar" hidden></div>
       <div class="btn-row ar-actions" id="ar-actions" hidden></div>
       <a class="btn btn-small ml-open" id="btn-ar-mails" href="#/mails" hidden>📧 Mail-Archiv</a>
+      <div id="ar-mail-bar" hidden></div>
       <div class="note-toolbar">
         <input type="search" id="ar-search" placeholder="Dokumente durchsuchen – auch im Text" aria-label="Archiv durchsuchen" autocomplete="off">
         <button class="icon-btn icon-btn-accent" id="btn-ar-add" aria-label="Dokument ablegen" hidden>
@@ -1508,6 +1509,15 @@
       <span></span>
       <button type="button" class="link danger-link" id="btn-ar-delete">Löschen</button>
     </div>
+  </div>
+
+  <div id="sheet-ar-maildocs" class="sheet sheet-tall" hidden role="dialog" aria-label="Dokumente aus Mails">
+    <div class="sheet-handle"></div>
+    <div class="panel-head">
+      <h2>📧 Dokumente aus Mails</h2>
+      <button class="icon-btn" data-close-sheet aria-label="Schließen">✕</button>
+    </div>
+    <div id="ar-maildocs-body"></div>
   </div>
 
   <div id="sheet-ar-deadlines" class="sheet sheet-tall" hidden role="dialog" aria-label="Fristen und Garantien">
