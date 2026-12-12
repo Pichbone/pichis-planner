@@ -156,9 +156,13 @@
 
       <section class="card today-box" id="today-box" hidden aria-label="Heute"></section>
 
-      <h2 class="section-title">Bereiche</h2>
-      <p class="muted small" id="tiles-empty" hidden>Alle Kacheln sind ausgeblendet – über das Personen-Symbol → „Startseite“ kannst du sie wieder einblenden.</p>
-      <div class="tiles">
+      <div class="tiles-head">
+        <h2 class="section-title">Bereiche</h2>
+        <button type="button" class="link small" id="btn-tiles-edit">✏️ Anpassen</button>
+      </div>
+      <p class="muted small tiles-edit-hint" id="tiles-edit-hint" hidden>Kacheln <strong>ziehen</strong> zum Sortieren · <strong>−</strong> schiebt in „Mehr“, <strong>+</strong> holt zurück · <strong>↔︎</strong> breit/schmal</p>
+      <p class="muted small" id="tiles-empty" hidden>Alle Kacheln liegen unter „Mehr“.</p>
+      <div class="tiles" id="tiles-main">
         <a class="tile tile-active" href="#/einkauf">
           <div class="tile-icon">🛒</div>
           <div class="tile-name">Einkaufsliste</div>
@@ -284,7 +288,17 @@
           <div class="tile-name">Eingang</div>
           <div class="tile-status" id="tile-mi-status">Öffnen</div>
         </a>
+        <button type="button" class="tile tile-more-btn" id="tile-more" hidden aria-expanded="false" aria-controls="tiles-more-wrap">
+          <div class="tile-icon">➕</div>
+          <div class="tile-name">Mehr</div>
+          <div class="tile-status" id="tile-more-status"></div>
+        </button>
       </div>
+      <div id="tiles-more-wrap" class="tiles-more-wrap" hidden>
+        <h3 class="tiles-more-title">Mehr</h3>
+        <div class="tiles tiles-more" id="tiles-more"></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block tiles-done" id="btn-tiles-done" hidden>Fertig</button>
 
       <h2 class="section-title">Familie</h2>
       <div class="card">
@@ -2331,7 +2345,7 @@
 
     <div class="panel-section">
       <h3>Startseite</h3>
-      <p class="muted small">Kacheln ein- und ausblenden, mit ↑ ↓ sortieren und mit ↔︎ breit anzeigen. Gilt nur für dich – auf all deinen Geräten.</p>
+      <p class="muted small">Am einfachsten direkt auf der Startseite über „✏️ Anpassen“. Hier: Haken = auf der Startseite, ohne Haken = unter „Mehr“; ↑ ↓ sortieren, ↔︎ breit. Gilt nur für dich – auf all deinen Geräten.</p>
       <label class="switch"><input type="checkbox" id="today-toggle" checked><span>„Heute“ über den Kacheln anzeigen</span></label>
       <ul class="ts-list" id="tiles-settings"></ul>
       <button type="button" class="link" id="btn-tiles-reset">Zurücksetzen</button>

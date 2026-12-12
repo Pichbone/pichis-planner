@@ -2040,3 +2040,39 @@ body.has-bg[data-view="home"] h2 { text-shadow: 0 1px 6px color-mix(in srgb, var
   border: 0; background: transparent; font-size: 1rem; line-height: 1; cursor: pointer; border-radius: 50%; opacity: .55;
 }
 .news-tomedia:active { transform: scale(.9); opacity: 1; }
+
+/* Startseite anpassen (Schritt 55) */
+.tiles-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.tiles-head .link { font-size: .85rem; }
+.tiles-edit-hint { margin: -4px 0 12px; }
+.tile-more-btn { font: inherit; text-align: left; color: inherit; cursor: pointer; opacity: 1; border-style: dashed; }
+.tile-more-btn .tile-status { color: var(--muted); }
+.tiles-more-wrap { margin-top: 14px; }
+.tiles-more-title { font-size: .95rem; margin: 0 0 10px; color: var(--muted); }
+.tiles-more-wrap .tile { min-height: 96px; }
+.tiles-done { margin-top: 16px; }
+body.tiles-editing .tiles-more-wrap { padding: 12px; border: 2px dashed var(--line); border-radius: var(--radius); }
+body.tiles-editing .tiles-more:empty::before { content: "Kacheln hierher ziehen oder auf − tippen – sie liegen dann unter „Mehr“."; grid-column: 1 / -1; color: var(--muted); font-size: .85rem; padding: 10px 2px; }
+body.tiles-editing #view-home .tile {
+  position: relative; touch-action: none; -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none; -webkit-user-drag: none; cursor: grab; animation: tile-wiggle .32s ease-in-out infinite alternate;
+}
+body.tiles-editing #view-home .tile:nth-child(2n) { animation-delay: .16s; }
+@keyframes tile-wiggle { from { transform: rotate(-.6deg); } to { transform: rotate(.6deg); } }
+.tile-edit { position: absolute; inset: 0; pointer-events: none; }
+.tile-eb {
+  pointer-events: auto; position: absolute; top: -8px; width: 30px; height: 30px; border-radius: 50%;
+  border: 0; font-size: 1.05rem; font-weight: 700; line-height: 1; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.2);
+  display: flex; align-items: center; justify-content: center; padding: 0;
+}
+.tile-eb-move { left: -8px; background: #6B706B; color: #fff; }
+.tiles-more .tile-eb-move { background: var(--green, #2F5D50); }
+.tile-eb-wide { right: -8px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); font-size: .9rem; }
+.tile-eb-wide.on { background: var(--ink); color: var(--surface); }
+.tile-dragging { opacity: .25 !important; animation: none !important; }
+.tile-ghost {
+  position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; margin: 0;
+  box-shadow: 0 12px 28px rgba(0,0,0,.22); opacity: .95; animation: none !important;
+}
+.tile-ghost .tile-edit { display: none; }
+@media (prefers-reduced-motion: reduce) { body.tiles-editing #view-home .tile { animation: none; } }
