@@ -2032,3 +2032,11 @@ body.has-bg[data-view="home"] h2 { text-shadow: 0 1px 6px color-mix(in srgb, var
 #music-results:empty, #music-artists:empty { display: none; }
 .media-toolbar { gap: 8px; }
 .media-toolbar #btn-music-artists { width: 42px; height: 42px; flex-shrink: 0; font-size: 1.15rem; }
+
+/* News → Neue Medien */
+.news-li .news-item { min-height: 84px; }
+.news-tomedia {
+  position: absolute; top: 44px; right: 9px; width: 32px; height: 32px; padding: 0;
+  border: 0; background: transparent; font-size: 1rem; line-height: 1; cursor: pointer; border-radius: 50%; opacity: .55;
+}
+.news-tomedia:active { transform: scale(.9); opacity: 1; }

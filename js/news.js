@@ -153,6 +153,7 @@
             ${it.teaser ? `<span class="news-teaser">${escapeHtml(it.teaser)}</span>` : ""}
           </span>
         </a>
+        <button type="button" class="news-tomedia" data-news-media="${i}" aria-label="In Neue Medien übernehmen" title="In Neue Medien übernehmen">🎬</button>
         <button type="button" class="news-star${star ? " on" : ""}" data-news-star="${i}" aria-pressed="${star}" aria-label="${star ? "Nicht mehr merken" : "Merken"}" title="${star ? "Nicht mehr merken" : "Merken"}">${star ? "★" : "☆"}</button>
       </li>`;
   }
@@ -294,6 +295,11 @@
     }
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.newsMedia !== undefined) {
+      const it = shown[+b.dataset.newsMedia];
+      if (it) PP.openLater("media", { news: { title: it.title || "", link: it.link || "", image: it.image || "", teaser: it.teaser || "", source: it.source || "" } }, "#/medien");
+      return;
+    }
     if (b.dataset.newsCat) {
       nw.cat = b.dataset.newsCat;
       storageSet("pp_news_cat", nw.cat);

@@ -266,6 +266,43 @@
     openSheet("sheet-media");
   }
 
+  // ---------- Aus den News übernehmen ----------
+  function guessType(text) {
+    const t = text.toLowerCase();
+    if (/kinostart|im kino|kinotipp|kino-tipp|\bkino\b/.test(t)) return "kino";
+    if (/\bserie|staffel|miniserie|episode|folgen\b/.test(t)) return "serie";
+    if (/\balbum|\bep\b|tracklist/.test(t)) return "album";
+    if (/\bsong|\bsingle\b|neuer track|hit\b/.test(t)) return "song";
+    if (/\bbuch|roman|bestseller|thriller-autor|lesetipp/.test(t)) return "buch";
+    if (/\bfilm|movie|streaming|netflix|prime video|disney\+|sky|wow|apple tv|mediathek|doku/.test(t)) return "film";
+    return "link";
+  }
+  // Titel in Anführungszeichen ist meist der Name des Films/der Serie
+  function guessTitle(headline) {
+    const m = headline.match(/[„"“»«‚']([^„"“”»«‚'‘’]{2,80})[“”"«»‘’']/);
+    if (m) return m[1].trim();
+    return headline.replace(/^[^:]{0,40}:\s*/, "").split(/\s[–—-]\s|[|?!]/)[0].trim().slice(0, 80);
+  }
+  function openFromNews(n) {
+    openAdd();
+    const type = guessType(`${n.title} ${n.teaser} ${n.source}`);
+    setAddType(type);
+    fillForm({ title: n.title.slice(0, 300), url: n.link, image_url: safeUrl(n.image) ? n.image : "",
+      description: (n.teaser || "").slice(0, 2000), note: `📰 Aus den News${n.source ? ": " + n.source : ""}`.slice(0, 1000) });
+    md.picked = { source: "link", source_id: "" };
+    $("#media-sheet-title").textContent = "Aus den News übernehmen";
+    const q = guessTitle(n.title);
+    const sf = $("#form-media-search");
+    if (type !== "link" && type !== "iptv" && q) {
+      sf.q.value = q;
+      $("#media-results").innerHTML = `<p class="muted small">Unten ist die Meldung schon eingetragen. Oder oben passend suchen, dann kommen Cover, Datum und Genre dazu.</p>`;
+      sf.requestSubmit();
+    } else {
+      sf.q.value = n.link;
+      $("#media-results").innerHTML = `<p class="muted small">Typ oben wählen (Film, Serie, …) – die Meldung ist unten schon eingetragen.</p>`;
+    }
+  }
+
   let lastResults = [];
   $("#form-media-search").addEventListener("submit", e => {
     e.preventDefault();
@@ -326,7 +363,12 @@
     const r = lastResults[+b.dataset.pick];
     if (!r) return;
     md.picked = { source: r.source, source_id: r.source_id };
+    const keepNote = $("#form-media").note.value;
+    const keepUrl = $("#form-media").url.value;
     fillForm(r);
+    // aus den News: Hinweis behalten, Artikel-Link wenn der Treffer keinen hat
+    if (/^📰/.test(keepNote) && !r.note) $("#form-media").note.value = keepNote;
+    if (/^📰/.test(keepNote) && !r.url) $("#form-media").url.value = keepUrl;
     $("#media-results").innerHTML = `<p class="muted small">✓ „${escapeHtml(r.title)}“ übernommen – unten prüfen und speichern.</p>`;
     $("#form-media").title.scrollIntoView({ behavior: "smooth", block: "center" });
   });
@@ -539,6 +581,8 @@
         await loadAll();
         render();
         subscribe();
+        const p = PP.takePending && PP.takePending("media");
+        if (p && p.news) openFromNews(p.news);
       } catch (err) {
         console.error(err);
         toast(PP.translateError(err), true);
