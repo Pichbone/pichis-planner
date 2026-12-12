@@ -2039,3 +2039,4 @@ body.has-bg[data-view="home"] h2 { text-shadow: 0 1px 6px color-mix(in srgb, var
 .pt-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 10px 0 14px; }
 .pt-actions p:empty { display: none; }
 .todo-contacts-block { display: flex; flex-direction: column; gap: 8px; }
+.ml-doc-nodoc { opacity: .7; }
