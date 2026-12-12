@@ -13,7 +13,8 @@
 
   const GROUPS = [
     ["familie", "👨‍👩‍👧 Familie"], ["freunde", "🤝 Freunde"], ["handwerker", "🔧 Handwerker"], ["aerzte", "🩺 Ärzte"],
-    ["schule", "🏫 Schule & Kita"], ["behoerden", "🏛️ Behörden"], ["arbeit", "💼 Arbeit"], ["restaurants", "🍽️ Restaurants"], ["freizeit", "🎡 Freizeit"], ["sonstiges", "📇 Sonstiges"]
+    ["schule", "🏫 Schule & Kita"], ["behoerden", "🏛️ Behörden"], ["arbeit", "💼 Arbeit"],
+    ["restaurant", "🍽️ Restaurants"], ["freizeit", "🎡 Freizeit"], ["sonstiges", "📇 Sonstiges"]
   ];
   const GROUP = Object.fromEntries(GROUPS);
   const PHONE_LABELS = ["mobil", "privat", "Arbeit", "Fax", "Notfall", "sonstige"];
@@ -24,8 +25,6 @@
 
   function sqlHint(err) {
     const m = (err && err.message) || "";
-    if (/grp|check constraint/.test(m)) return "Für die neuen Gruppen bitte zuerst in Supabase ausführen: alter table contacts drop constraint if exists contacts_grp_check;";
-    if (/website/.test(m)) return "Für die Homepage bitte zuerst das SQL „alter table contacts add column website text“ in Supabase ausführen.";
     return /contacts|does not exist|schema cache/.test(m) ? "Bitte zuerst das SQL aus Schritt 50 in Supabase ausführen." : translateError(err);
   }
 
@@ -38,9 +37,6 @@
   const waNumber = n => { let d = String(n).replace(/[^\d+]/g, ""); if (d.startsWith("+")) d = d.slice(1); else if (d.startsWith("00")) d = d.slice(2); else if (d.startsWith("0")) d = "49" + d.slice(1); return d; };
   const address = c => [c.street, [c.zip, c.city].filter(Boolean).join(" "), c.country].filter(Boolean).join(", ");
   const birthText = c => c.birth_day && c.birth_month ? `${c.birth_day}.${c.birth_month}.${c.birth_year || ""}` : "";
-  // „www.beispiel.de“ → „https://www.beispiel.de“; Anzeige ohne https:// und ohne / am Ende
-  const webHref = u => { u = String(u || "").trim(); return !u ? "" : /^https?:\/\//i.test(u) ? u : "https://" + u.replace(/^\/+/, ""); };
-  const webText = u => String(u || "").trim().replace(/^https?:\/\//i, "").replace(/\/$/, "");
   const hue = s => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
 
   // ---------- Daten ----------
@@ -52,7 +48,7 @@
 
   // ---------- Liste ----------
   function matches(c, q) {
-    const hay = [fullName(c), c.company, c.city, c.street, c.note, c.website, ...(c.phones || []).map(p => p.value), ...(c.emails || []).map(e => e.value)].join(" ").toLowerCase();
+    const hay = [fullName(c), c.company, c.city, c.street, c.note, ...(c.phones || []).map(p => p.value), ...(c.emails || []).map(e => e.value)].join(" ").toLowerCase();
     const digits = q.replace(/\D/g, "");
     return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w)) ||
       (digits.length >= 4 && (c.phones || []).some(p => String(p.value).replace(/\D/g, "").includes(digits)));
@@ -114,9 +110,6 @@
       ${(c.emails || []).map(e => `<div class="ct-line"><span class="muted small">${escapeHtml(e.label || "E-Mail")}</span>
           <a href="mailto:${escapeHtml(e.value)}" class="ct-val">${escapeHtml(e.value)}</a>
           <span class="ct-acts"><a class="btn btn-small" href="mailto:${escapeHtml(e.value)}" aria-label="Mail schreiben">✉️</a></span></div>`).join("")}
-      ${c.website ? `<div class="ct-line"><span class="muted small">Homepage</span>
-          <a href="${escapeHtml(webHref(c.website))}" target="_blank" rel="noopener" class="ct-val">${escapeHtml(webText(c.website))}</a>
-          <span class="ct-acts"><a class="btn btn-small" href="${escapeHtml(webHref(c.website))}" target="_blank" rel="noopener" aria-label="Homepage öffnen">🌐</a></span></div>` : ""}
       ${adr ? `<div class="ct-line"><span class="muted small">Adresse</span><span class="ct-val">${escapeHtml(c.street)}${c.street ? "<br>" : ""}${escapeHtml([c.zip, c.city].filter(Boolean).join(" "))}${c.country ? "<br>" + escapeHtml(c.country) : ""}</span>
           <span class="ct-acts"><a class="btn btn-small" href="https://maps.apple.com/?q=${encodeURIComponent(adr)}" target="_blank" rel="noopener" aria-label="In Karten öffnen">📍</a></span></div>` : ""}
       ${birthText(c) ? `<div class="ct-line"><span class="muted small">Geburtstag</span><span class="ct-val">🎂 ${birthText(c)}${c.birthday_id ? ` <span class="muted small">· in Geburtstage</span>` : ""}</span></div>` : ""}
@@ -157,7 +150,6 @@
     f.birthday.value = c && c.birth_day ? `${c.birth_day}.${c.birth_month}.${c.birth_year || ""}` : "";
     f.to_birthdays.checked = c ? !!c.birthday_id : true;
     f.note.value = c ? c.note : "";
-    f.website.value = c ? c.website || "" : "";
     $("#ct-phones").innerHTML = rowsHtml("phone", c ? c.phones || [] : [], PHONE_LABELS);
     $("#ct-emails").innerHTML = rowsHtml("mail", c ? c.emails || [] : [], MAIL_LABELS);
     $("#ct-sheet-title").textContent = c ? "Kontakt bearbeiten" : "Neuer Kontakt";
@@ -212,11 +204,6 @@
         street: f.street.value.trim().slice(0, 160), zip: f.zip.value.trim().slice(0, 12), city: f.city.value.trim().slice(0, 80), country: f.country.value.trim().slice(0, 60),
         birth_day: b ? b.d : null, birth_month: b ? b.m : null, birth_year: b ? b.y : null, note: f.note.value.trim().slice(0, 2000)
       };
-      // Homepage nur senden, wenn genutzt – so klappt Speichern auch vor dem SQL für „website“
-      const web = f.website.value.trim().slice(0, 300);
-      const prevC = ct.edit ? ct.list.find(x => x.id === ct.edit) : null;
-      if (web && !/^(https?:\/\/)?[^\s/]+\.[^\s]{2,}/i.test(web)) throw new Error("Bitte die Homepage als Adresse eingeben, z. B. www.beispiel.de");
-      if (web || (prevC && prevC.website)) row.website = web ? webHref(web) : null;
       if (!row.first_name && !row.last_name && !row.company) throw new Error("Bitte einen Namen oder eine Firma eingeben.");
       const q = ct.edit ? sb.from("contacts").update(row).eq("id", ct.edit) : sb.from("contacts").insert({ ...row, household_id: hid() });
       let { data, error } = await q.select().single();
@@ -281,7 +268,6 @@
       // ohne Jahr: so, wie iPhone/Mac es selbst schreiben
       lines.push(c.birth_year ? `BDAY:${c.birth_year}-${md}` : `BDAY;X-APPLE-OMIT-YEAR=1604:1604-${md}`);
     }
-    if (c.website) lines.push(`URL:${webHref(c.website)}`);
     if (c.note) lines.push(`NOTE:${vEsc(c.note)}`);
     lines.push("END:VCARD");
     return lines.join("\r\n");
@@ -317,7 +303,7 @@
       const key = parts[0].replace(/^item\d+\./i, "").toUpperCase();
       const params = parts.slice(1).join(";").toUpperCase();
       const v = /ENCODING=QUOTED-PRINTABLE/.test(params) ? qp(val) : val;
-      if (key === "BEGIN" && /VCARD/i.test(val)) { cur = { first_name: "", last_name: "", company: "", phones: [], emails: [], street: "", zip: "", city: "", country: "", note: "", fn: "", bday: "", website: "" }; continue; }
+      if (key === "BEGIN" && /VCARD/i.test(val)) { cur = { first_name: "", last_name: "", company: "", phones: [], emails: [], street: "", zip: "", city: "", country: "", note: "", fn: "", bday: "" }; continue; }
       if (!cur) continue;
       if (key === "END") { cards.push(cur); cur = null; continue; }
       const f = v.split(/(?<!\\);/).map(unesc);
@@ -334,18 +320,15 @@
         cur.street = [f[1], f[2]].filter(Boolean).join(" ").trim(); cur.city = (f[3] || "").trim(); cur.zip = (f[5] || "").trim(); cur.country = (f[6] || "").trim();
       } else if (key === "BDAY") cur.bday = v.trim();
       else if (key === "NOTE") cur.note = unesc(v).trim();
-      else if (key === "URL" && !cur.website && v.trim()) cur.website = unesc(v).trim().slice(0, 300);
     }
     return cards.map(c => {
       if (!c.first_name && !c.last_name && !c.company && c.fn) { const w = c.fn.split(/\s+/); c.last_name = w.length > 1 ? w.pop() : ""; c.first_name = w.join(" "); }
       let b = null;
       const m = c.bday.match(/^(\d{4}|-{1,2})-?(\d{2})-?(\d{2})/);
       if (m) b = { y: /^\d{4}$/.test(m[1]) && +m[1] !== 1604 ? +m[1] : null, m: +m[2], d: +m[3] };   // 1604 = Apple „ohne Jahr“
-      const out = { first_name: c.first_name.slice(0, 80), last_name: c.last_name.slice(0, 80), company: c.company.slice(0, 120), phones: c.phones.slice(0, 10), emails: c.emails.slice(0, 10),
+      return { first_name: c.first_name.slice(0, 80), last_name: c.last_name.slice(0, 80), company: c.company.slice(0, 120), phones: c.phones.slice(0, 10), emails: c.emails.slice(0, 10),
         street: c.street.slice(0, 160), zip: c.zip.slice(0, 12), city: c.city.slice(0, 80), country: c.country.slice(0, 60), note: c.note.slice(0, 2000),
         birth_day: b && validDay(b) ? b.d : null, birth_month: b && validDay(b) ? b.m : null, birth_year: b && validDay(b) ? b.y : null };
-      if (c.website) out.website = webHref(c.website);
-      return out;
     }).filter(c => c.first_name || c.last_name || c.company);
   }
 

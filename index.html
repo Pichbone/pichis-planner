@@ -877,10 +877,6 @@
       <label>Notiz
         <textarea name="notes" rows="3" maxlength="2000"></textarea>
       </label>
-      <div class="todo-contacts-block">
-        <span class="field-label">Kontakte</span>
-        <div id="todo-contacts"></div>
-      </div>
       <div class="todo-tags-block">
         <span class="field-label">Tags</span>
         <div class="chip-wrap" id="todo-edit-tags"></div>
@@ -998,13 +994,6 @@
     <div class="chip-wrap" id="ev-members"></div>
     <p class="muted small" id="ev-series-hint" hidden>Tags und Personen gelten für alle Termine dieser Serie.</p>
     <p class="muted small">Ausgewählte Familienmitglieder sehen den Termin in Pichis Planner, auch wenn der Kalender sonst nicht freigegeben ist.</p>
-
-    <h3 class="sheet-sub">Teilnehmer aus Kontakten</h3>
-    <div id="ev-contacts"></div>
-    <div class="pt-actions">
-      <button type="button" class="btn btn-small" id="btn-invite-event" hidden>📧 Einladung senden</button>
-      <p class="muted small" id="ev-invite-hint"></p>
-    </div>
 
     <button type="button" class="btn btn-primary btn-block" id="btn-save-event">Speichern</button>
     <button type="button" class="link danger-link ev-delete" id="btn-delete-event" hidden>Termin löschen</button>
@@ -1352,8 +1341,7 @@
           <label>Gruppe <select name="grp">
             <option value="familie">👨‍👩‍👧 Familie</option><option value="freunde">🤝 Freunde</option><option value="handwerker">🔧 Handwerker</option>
             <option value="aerzte">🩺 Ärzte</option><option value="schule">🏫 Schule &amp; Kita</option><option value="behoerden">🏛️ Behörden</option>
-            <option value="arbeit">💼 Arbeit</option><option value="restaurants">🍽️ Restaurants</option><option value="freizeit">🎡 Freizeit</option>
-            <option value="sonstiges">📇 Sonstiges</option></select></label>
+            <option value="arbeit">💼 Arbeit</option><option value="restaurant">🍽️ Restaurants</option><option value="freizeit">🎡 Freizeit</option><option value="sonstiges">📇 Sonstiges</option></select></label>
           <label class="switch ct-favsw"><input type="checkbox" name="favorite"><span>⭐ Favorit</span></label>
         </div>
         <div class="ct-group-label">Telefon</div>
@@ -1362,7 +1350,6 @@
         <div class="ct-group-label">E-Mail</div>
         <div id="ct-emails"></div>
         <button type="button" class="link small" data-ct-add="mail">+ Adresse</button>
-        <label>Homepage <span class="hint">(optional)</span><input type="text" name="website" maxlength="300" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="z. B. www.beispiel.de"></label>
         <label>Straße <input type="text" name="street" maxlength="160" autocomplete="off"></label>
         <div class="form-row ct-zipcity">
           <label>PLZ <input type="text" name="zip" maxlength="12" inputmode="numeric"></label>
@@ -1392,8 +1379,7 @@
     <label class="form">Gruppe für die importierten Kontakte <select id="ct-import-grp">
       <option value="sonstiges">📇 Sonstiges</option><option value="familie">👨‍👩‍👧 Familie</option><option value="freunde">🤝 Freunde</option>
       <option value="handwerker">🔧 Handwerker</option><option value="aerzte">🩺 Ärzte</option><option value="schule">🏫 Schule &amp; Kita</option>
-      <option value="behoerden">🏛️ Behörden</option><option value="arbeit">💼 Arbeit</option>
-      <option value="restaurants">🍽️ Restaurants</option><option value="freizeit">🎡 Freizeit</option></select></label>
+      <option value="behoerden">🏛️ Behörden</option><option value="arbeit">💼 Arbeit</option><option value="restaurant">🍽️ Restaurants</option><option value="freizeit">🎡 Freizeit</option></select></label>
     <label class="btn btn-primary btn-block ct-file-btn">📎 vCard-Datei (.vcf) auswählen<input type="file" id="ct-import-file" accept=".vcf,text/vcard,text/x-vcard" hidden></label>
     <p class="muted small">Kontakte mit gleichem Namen werden übersprungen. Alle im Haushalt sehen die übernommenen Kontakte.</p>
   </div>
@@ -2383,7 +2369,6 @@
   <script src="/js/tiles.js"></script>
   <script src="/js/repeat.js"></script>
   <script src="/js/shopping.js"></script>
-  <script src="/js/participants.js"></script>
   <script src="/js/todos.js"></script>
   <script src="/js/calendar.js"></script>
   <script src="/js/media.js"></script>

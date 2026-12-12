@@ -598,7 +598,6 @@
 
     renderEventPickers();
     $("#form-new-tag").reset();
-    loadEventContacts(ev);
     openSheet("sheet-event");
   }
 
@@ -646,9 +645,6 @@
 
     renderEventPickers();
     $("#form-new-tag").reset();
-    ptEvent.set([]);
-    $("#btn-invite-event").hidden = true;
-    $("#ev-invite-hint").textContent = "Einladungen kannst du verschicken, sobald der Termin gespeichert ist.";
     openSheet("sheet-event");
     setTimeout(() => f.title.focus(), 50);
   }
@@ -723,62 +719,6 @@
       f.reset();
       renderEventPickers();
     });
-  });
-
-  // ---------- Teilnehmer aus Kontakten ----------
-  const ptEvent = PP.participants.mount({ box: $("#ev-contacts"), kind: "event" });
-
-  async function loadEventContacts(ev) {
-    ptEvent.set([]);
-    $("#btn-invite-event").hidden = false;
-    $("#ev-invite-hint").textContent = ev.recurring ? "Bei Serien wird nur dieser eine Termin verschickt." : "";
-    try {
-      const rows = await PP.participants.loadFor("event", ev.uid);
-      if (cal.editing && cal.editing.ev === ev) ptEvent.set(rows);
-    } catch (err) {
-      $("#ev-invite-hint").textContent = err.message;
-    }
-  }
-
-  const saveContacts = uid => PP.participants.saveFor("event", uid, ptEvent.get());
-
-  $("#btn-invite-event").addEventListener("click", async () => {
-    const ed = cal.editing;
-    if (!ed || !ed.ev) return;
-    const ev = ed.ev;
-    const rows = ptEvent.get();
-    const withMail = rows.filter(r => r.email);
-    if (!rows.length) { toast("Füge zuerst Teilnehmer aus deinen Kontakten hinzu."); return; }
-    if (!withMail.length) { toast("Keiner der Teilnehmer hat eine E-Mail-Adresse.", true); return; }
-    let targets = withMail.filter(r => r.status === "offen");
-    if (!targets.length) {
-      if (!confirm(`Alle Teilnehmer wurden schon eingeladen. Die Einladung erneut an ${withMail.length} ${withMail.length === 1 ? "Person" : "Personen"} senden?`)) return;
-      targets = withMail;
-    }
-    const btn = $("#btn-invite-event");
-    btn.disabled = true;
-    btn.textContent = "Sendet …";
-    try {
-      await saveContacts(ev.uid);
-      const res = await PP.participants.sendInvite(ev, targets);
-      if (res.via === "server") {
-        const now = new Date().toISOString();
-        const sent = new Set(targets.filter(r => !res.failed.includes(r.email)).map(r => r.contact_id));
-        const next = rows.map(r => sent.has(r.contact_id)
-          ? { ...r, status: r.status === "offen" ? "eingeladen" : r.status, invited_at: now } : r);
-        await PP.participants.saveFor("event", ev.uid, next);
-        ptEvent.set(next);
-        toast(`Einladung an ${res.count} ${res.count === 1 ? "Person" : "Personen"} verschickt.` +
-          (res.failed.length ? ` Nicht zugestellt: ${res.failed.join(", ")}` : ""), res.failed.length > 0);
-      } else {
-        toast("Dein Mailprogramm ist geöffnet. Den Status setzt du hier, sobald die Mail raus ist.");
-      }
-    } catch (err) {
-      toast(err.message || PP.translateError(err), true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "📧 Einladung senden";
-    }
   });
 
   async function saveMeta(calendarId, uid) {
@@ -884,37 +824,53 @@
     if (!place.items.length) { closePlaces(); return; }
     list.innerHTML = place.items.map((it, i) => `<li role="option" id="place-${i}" class="${i === place.active ? "active" : ""}" data-place="${i}" aria-selected="${i === place.active}">
       <span class="place-name">${escapeHtml(it.title)}</span>${it.sub ? `<span class="place-sub">${escapeHtml(it.sub)}</span>` : ""}
-    </li>`).join("") + `<li class="place-credit" aria-hidden="true">Suche: © OpenStreetMap</li>`;
+    </li>`).join("") + `<li class="place-credit" aria-hidden="true">Suche: © OpenStreetMap / TomTom</li>`;
     list.hidden = false;
     $("#form-event").location.setAttribute("aria-expanded", "true");
   }
 
+  // OpenStreetMap (Photon); bei Fehler, Zeitüberschreitung oder 0 Treffern → TomTom über „digest“
+  async function photonPlaces(q, bias) {
+    const url = new URL("https://photon.komoot.io/api/");
+    url.searchParams.set("q", q);
+    url.searchParams.set("lang", "de");
+    url.searchParams.set("limit", "6");
+    // ohne Standort: Rhein-Main als Mittelpunkt, damit nahe Orte zuerst kommen
+    url.searchParams.set("lat", bias ? bias.lat : "50.0");
+    url.searchParams.set("lon", bias ? bias.lon : "8.27");
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 4000);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
+      if (!res.ok) throw new Error("Photon " + res.status);
+      const data = await res.json();
+      return (data.features || []).map(f => placeLabel(f.properties || {}));
+    } finally { clearTimeout(t); }
+  }
+
+  async function tomtomPlaces(q, bias) {
+    const { data, error } = await sb.functions.invoke("digest", { body: { action: "places", q, lat: bias ? +bias.lat : null, lon: bias ? +bias.lon : null } });
+    if (error || !data || !Array.isArray(data.places)) return [];
+    return data.places;
+  }
+
   async function searchPlaces(q) {
     const token = ++place.token;
-    try {
-      const bias = await placeBias();
-      const url = new URL("https://photon.komoot.io/api/");
-      url.searchParams.set("q", q);
-      url.searchParams.set("lang", "de");
-      url.searchParams.set("limit", "6");
-      if (bias) { url.searchParams.set("lat", bias.lat); url.searchParams.set("lon", bias.lon); }
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(res.status);
-      const data = await res.json();
+    const bias = await placeBias();
+    let labels = [];
+    try { labels = await photonPlaces(q, bias); } catch (err) { console.warn("Ortssuche OSM:", err); }
+    if (token !== place.token) return;
+    if (!labels.filter(Boolean).length) {
+      try { labels = await tomtomPlaces(q, bias); } catch (err) { console.warn("Ortssuche TomTom:", err); }
       if (token !== place.token) return;
-      const seen = new Set();
-      place.items = (data.features || []).map(f => {
-        const pr = f.properties || {};
-        const label = placeLabel(pr);
-        const [first, ...rest] = label.split(", ");
-        return { label, title: first, sub: rest.join(", ") };
-      }).filter(it => it.label && !seen.has(it.label) && seen.add(it.label));
-      place.active = -1;
-      showPlaces();
-    } catch (err) {
-      console.warn("Ortssuche:", err);
-      if (token === place.token) closePlaces();
     }
+    const seen = new Set();
+    place.items = labels.filter(l => l && !seen.has(l) && seen.add(l)).map(label => {
+      const [first, ...rest] = label.split(", ");
+      return { label, title: first, sub: rest.join(", ") };
+    });
+    place.active = -1;
+    showPlaces();
   }
 
   function pickPlace(i) {
@@ -979,7 +935,6 @@
     try {
       if (ed.mode === "view") {
         await saveMeta(ed.ev.calendar_id, ed.ev.uid);
-        await saveContacts(ed.ev.uid);
         closeSheets();
         render();
         return;
@@ -993,16 +948,11 @@
         storageSet("pp_cal_last", p.calendar_id);
         storageSet("pp_cal_alarm", p.alarm);
         await saveMeta(r.calendar_id, r.uid);
-        const guests = ptEvent.get();
-        await saveContacts(r.uid);
-        toast(guests.some(g => g.email)
-          ? "Termin angelegt. Zum Einladen den Termin öffnen und „Einladung senden“ tippen."
-          : "Termin angelegt – er erscheint auch im Apple-Kalender.");
+        toast("Termin angelegt – er erscheint auch im Apple-Kalender.");
       } else {
         const ev = ed.ev;
         const r = await callIcloud("update", { ...p, calendar_id: ev.calendar_id, href: ev.href, etag: ev.etag });
         await saveMeta(ev.calendar_id, ev.uid);
-        await saveContacts(ev.uid);
         toast(r.series ? "Serie aktualisiert." : "Termin gespeichert.");
       }
 
@@ -1031,7 +981,6 @@
     try {
       await callIcloud("delete", { calendar_id: ev.calendar_id, href: ev.href, etag: ev.etag, uid: ev.uid });
       cal.metas.delete(ev.calendar_id + "|" + ev.uid);
-      await PP.participants.saveFor("event", ev.uid, []).catch(() => {});
       cal.cache.clear();
       closeSheets();
       toast("Termin gelöscht.");

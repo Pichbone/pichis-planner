@@ -486,16 +486,9 @@
       ? "Angelegt von " + (memberName(item.created_by) || "jemandem")
       : "";
     renderFiles();
-    ptTodo.set([]);
-    if (id) PP.participants.loadFor("task", id)
-      .then(rows => { if (td.editingId === id) ptTodo.set(rows); })
-      .catch(err => console.warn(err));
     openSheet("sheet-todo");
     if (isNew) setTimeout(() => { f.title.focus(); f.title.setSelectionRange(f.title.value.length, f.title.value.length); }, 80);
   }
-
-  // Kontakte an der Aufgabe (task_contacts)
-  const ptTodo = PP.participants.mount({ box: $("#todo-contacts"), kind: "task" });
 
   // Wiederholung mit „Benutzerdefiniert …“
   const rpTodo = PP.repeat.mount({
@@ -632,7 +625,6 @@
         const pending = td.pendingFiles;
         td.pendingFiles = [];
         td.editingId = data.id;
-        if (ptTodo.get().length) await PP.participants.saveFor("task", data.id, ptTodo.get());
         if (pending.length) await uploadFiles(pending);
         closeSheets();
         render();
@@ -648,7 +640,6 @@
       const { data, error } = await sb.from("todos").update(payload).eq("id", td.editingId).select().single();
       if (error) throw error;
       upsertLocal(data);
-      await PP.participants.saveFor("task", data.id, ptTodo.get());
       if (data.assigned_to && data.assigned_to !== prevAssignee && data.assigned_to !== state.session.user.id && PP.notify) {
         PP.notify.task(data.id);
       }

@@ -1401,29 +1401,67 @@
 
 
   // =========================================================
-  // Dokumente aus dem Mail-Archiv (Schritt 51 + 53)
-  // Erkennen (Rechnung, Vertrag, Bescheid …) und den KI-Vorschlag für Titel,
-  // Datum, Kategorie und Fristen macht der Server (Funktion digest, alle 5 Min.).
-  // Hier: Liste mit Vorschlag, Ablegen mit einem Klick – oder über das Formular.
+  // Dokumente aus dem Mail-Archiv (Schritt 51)
+  // Neue Mails mit PDF-Anhang werden auf Rechnungen, Verträge, Bescheide …
+  // geprüft (ohne KI, kostenlos). Treffer stehen oben im Archiv zum Ablegen.
   // =========================================================
-  const MAIL_DOC_FILE = /\.(pdf|docx?|odt|jpe?g|png|heic|heif|tiff?)$/i;
-  const MAIL_DOC_JUNK = /^(image\d*|img_?\d{0,3}|logo|signatur|signature|unnamed|outlook-|icon|banner|facebook|instagram|twitter|linkedin|xing|youtube|spacer|pixel)/i;
-  const isDocFile = n => MAIL_DOC_FILE.test(String(n || "")) && !MAIL_DOC_JUNK.test(String(n || ""));
-  const noDoc = m => !!(m.doc_suggestion && m.doc_suggestion.is_document === false);
-  const sugOf = m => (m && m.doc_suggestion && !m.doc_suggestion.error && m.doc_suggestion.title) ? m.doc_suggestion : null;
+  const MAIL_KINDS = [
+    ["Mahnung", /mahnung|zahlungserinnerung|payment reminder|overdue/i],
+    ["Kündigung", /kündigung|kuendigung|kündigungsbestätigung/i],
+    ["Rechnung", /rechnung|invoice|receipt|quittung|zahlungsbeleg|kaufbeleg|beleg\b|gutschrift|rechnungs-?nr|bill\b/i],
+    ["Vertrag", /vertrag|vertragsunterlagen|vertragsbestätigung|police|versicherungsschein|nachtrag|auftragsbestätigung|vertragsänderung|mietvertrag/i],
+    ["Bescheid", /bescheid|finanzamt|steuer-?id|steuerbescheid|behörde|stadtverwaltung|kreisverwaltung|bußgeld|amtsgericht|rentenversicherung|krankenkasse/i],
+    ["Abrechnung", /abrechnung|kontoauszug|jahresabrechnung|nebenkosten|lohn|gehalt|entgelt|depotauszug|beitragsrechnung|verbrauchsabrechnung/i],
+    ["Bestätigung", /bestätigung|bestaetigung|confirmation|zusage|buchungsbestätigung|anmeldebestätigung/i],
+  ];
+  const isDocFile = n => /\.(pdf)$/i.test(String(n || ""));
 
-  // Erkennen läuft jetzt auf dem Server – hier nur laden
-  async function scanMails() { await loadMailDocs(); }
+  async function scanMails() {
+    if (ar.mailScanning) return;
+    ar.mailScanning = true;
+    try {
+      // Beim allerersten Mal: ältere Mails (über 90 Tage) nicht nachträglich vorschlagen
+      if (storageGet("pp_maildoc_init") !== "1") {
+        const cut = new Date(Date.now() - 90 * 864e5).toISOString();
+        const { error } = await sb.from("mail_archive").update({ doc_checked: true }).lt("sent_at", cut).eq("doc_checked", false);
+        if (error) { if (/doc_checked|doc_state|column/.test(error.message || "")) return; throw error; }
+        storageSet("pp_maildoc_init", "1");
+      }
+      for (let round = 0; round < 5; round++) {
+        const { data, error } = await sb.from("mail_archive").select("id, subject, from_addr, attachment_names, attachment_text")
+          .eq("doc_checked", false).eq("has_attachments", true).order("sent_at", { ascending: false }).limit(150);
+        if (error) { if (/doc_checked|column/.test(error.message || "")) return; throw error; }
+        if (!data.length) break;
+        const hits = new Map();
+        for (const m of data) {
+          const names = (m.attachment_names || []).filter(isDocFile);
+          if (!names.length) continue;
+          const hay = `${m.subject || ""} ${names.join(" ")} ${String(m.attachment_text || "").slice(0, 4000)}`;
+          const kind = (MAIL_KINDS.find(([, rx]) => rx.test(hay)) || [])[0];
+          if (kind) hits.set(m.id, kind);
+        }
+        for (const [kind] of MAIL_KINDS) {
+          const ids = [...hits].filter(([, k]) => k === kind).map(([id]) => id);
+          if (ids.length) await sb.from("mail_archive").update({ doc_state: "offen", doc_kind: kind, doc_checked: true }).in("id", ids);
+        }
+        const rest = data.map(m => m.id).filter(id => !hits.has(id));
+        if (rest.length) await sb.from("mail_archive").update({ doc_checked: true }).in("id", rest);
+        if (data.length < 150) break;
+      }
+      // Mails ohne Anhang brauchen keine Prüfung
+      await sb.from("mail_archive").update({ doc_checked: true }).eq("doc_checked", false).eq("has_attachments", false);
+      await loadMailDocs();
+    } catch (err) {
+      console.warn("Mail-Dokumente:", err);
+    } finally {
+      ar.mailScanning = false;
+    }
+  }
 
   async function loadMailDocs() {
-    let { data, error } = await sb.from("mail_archive").select("id, subject, from_addr, sent_at, attachment_names, doc_kind, doc_suggestion")
+    const { data, error } = await sb.from("mail_archive").select("id, subject, from_addr, sent_at, attachment_names, doc_kind")
       .eq("doc_state", "offen").order("sent_at", { ascending: false }).limit(200);
-    if (error && /doc_suggestion/.test(error.message || "")) {
-      ({ data, error } = await sb.from("mail_archive").select("id, subject, from_addr, sent_at, attachment_names, doc_kind")
-        .eq("doc_state", "offen").order("sent_at", { ascending: false }).limit(200));
-    }
-    // „wahrscheinlich kein Dokument“ (laut KI) nach unten
-    ar.mailDocs = error ? [] : (data || []).sort((a, b) => Number(noDoc(a)) - Number(noDoc(b)));
+    ar.mailDocs = error ? [] : data;
     renderMailBar();
     if (!$("#sheet-ar-maildocs").hidden) renderMailDocs();
   }
@@ -1431,7 +1469,7 @@
   function renderMailBar() {
     const box = $("#ar-mail-bar");
     if (!box) return;
-    const n = (ar.mailDocs || []).filter(m => !noDoc(m)).length;
+    const n = (ar.mailDocs || []).length;
     box.hidden = !n;
     box.innerHTML = n ? `<button type="button" class="ar-recipe-bar ml-doc-bar" id="btn-ar-maildocs"><span>📧 <strong>${n} Dokument${n === 1 ? "" : "e"}</strong> in deinen Mails gefunden – ablegen?</span><span>›</span></button>` : "";
   }
@@ -1439,29 +1477,13 @@
   const mailFrom = s => { const m = String(s || "").match(/^\s*"?([^"<]+?)"?\s*</); return m ? m[1].trim() : String(s || "").split(",")[0].trim(); };
   function renderMailDocs() {
     const list = ar.mailDocs || [];
-    $("#ar-maildocs-body").innerHTML = list.length ? `<p class="muted small">Erkannt an Betreff, Anhang und Text. Die KI schlägt Titel, Kategorie, Datum und Fristen vor – „Ablegen“ legt das Dokument damit sofort in HiDrive ab, „Anpassen“ öffnet vorher das Formular.</p>
-      <ul class="ml-doc-list">${list.map(m => {
-        const s = sugOf(m);
-        const files = (m.attachment_names || []).filter(isDocFile);
-        const pending = !m.doc_suggestion;
-        const meta = s ? [s.category ? `→ ${s.category}` : "", s.doc_date ? new Date(s.doc_date + "T12:00:00").toLocaleDateString("de-DE") : "", s.file ? `📎 ${s.file}` : ""].filter(Boolean) : [];
-        const dls = s ? (s.deadlines || []).length : 0;
-        return `<li class="ml-doc${noDoc(m) ? " ml-doc-nodoc" : ""}">
+    $("#ar-maildocs-body").innerHTML = list.length ? `<p class="muted small">Erkannt an Betreff, Anhang und PDF-Text. „Ablegen“ öffnet das gewohnte Ablegen mit dem PDF – die KI füllt Titel, Kategorie und Fristen aus.</p>
+      <ul class="ml-doc-list">${list.map(m => `<li class="ml-doc">
         <div class="ml-doc-top"><span class="ml-doc-kind">${escapeHtml(m.doc_kind || "Dokument")}</span><span class="muted small">${m.sent_at ? new Date(m.sent_at).toLocaleDateString("de-DE") : ""}</span></div>
-        ${s ? `<div class="ml-doc-subj">🗄️ ${escapeHtml(s.title)}</div>
-          <div class="small">${escapeHtml(meta.join(" · "))}${dls ? ` · ⏰ ${dls} Frist${dls === 1 ? "" : "en"}` : ""}</div>
-          ${s.notes ? `<div class="muted small">${escapeHtml(s.notes)}</div>` : ""}
-          <div class="muted small">✉️ ${escapeHtml(m.subject || "(kein Betreff)")} · ${escapeHtml(mailFrom(m.from_addr))}</div>`
-        : `<div class="ml-doc-subj">${escapeHtml(m.subject || "(kein Betreff)")}</div>
-          <div class="muted small">${escapeHtml(mailFrom(m.from_addr))}${files.length ? " · 📎 " + escapeHtml(files.join(", ")) : ""}</div>
-          <div class="muted small">${pending ? "✨ KI-Vorschlag folgt in ein paar Minuten …" : "Kein KI-Vorschlag – bitte über „Ablegen“ selbst ausfüllen."}</div>`}
-        ${noDoc(m) ? `<div class="small warn-text">KI: wahrscheinlich kein Dokument (Werbung, Newsletter …)</div>` : ""}
-        <div class="btn-row">${s
-          ? `<button type="button" class="btn btn-primary btn-small" data-md-quick="${escapeHtml(m.id)}">✅ Ablegen</button>
-             <button type="button" class="btn btn-small" data-md-take="${escapeHtml(m.id)}">✏️ Anpassen</button>`
-          : `<button type="button" class="btn btn-primary btn-small" data-md-take="${escapeHtml(m.id)}">🗄️ Ablegen</button>`}
-          <button type="button" class="link small" data-md-skip="${escapeHtml(m.id)}">Kein Dokument – ignorieren</button></div></li>`;
-      }).join("")}</ul>
+        <div class="ml-doc-subj">${escapeHtml(m.subject || "(kein Betreff)")}</div>
+        <div class="muted small">${escapeHtml(mailFrom(m.from_addr))} · 📎 ${escapeHtml((m.attachment_names || []).filter(isDocFile).join(", "))}</div>
+        <div class="btn-row"><button type="button" class="btn btn-primary btn-small" data-md-take="${escapeHtml(m.id)}">🗄️ Ablegen</button>
+          <button type="button" class="link small" data-md-skip="${escapeHtml(m.id)}">Kein Dokument – ignorieren</button></div></li>`).join("")}</ul>
       <p class="small"><button type="button" class="link" id="btn-md-skipall">Alle ${list.length} ignorieren</button></p>`
       : `<div class="empty"><div class="empty-icon">✅</div><p><strong>Alles erledigt.</strong></p><p class="muted small">Neue Rechnungen und Verträge aus deinen Mails erscheinen hier automatisch.</p></div>`;
   }
@@ -1476,80 +1498,24 @@
     return true;
   }
 
-  // Anhänge, die als Dokument taugen (PDF, Word, Fotos/Scans – keine Logos)
-  function docParts(parsed) {
-    let parts = parsed.files.filter(f => !f.inline && isDocFile(f.name));
-    if (!parts.length) parts = parsed.files.filter(f => !f.inline && /pdf|word|officedocument|opendocument|^image\//i.test(f.type || "") && f.bytes.length > 15000);
-    return parts;
-  }
-
-  // Formular-Weg: Anhang ins Ablegen-Formular, KI-Vorschlag schon eingetragen
   async function takeMail(id, btn) {
     if (!PP.mailTools) { toast("Bitte die App neu laden.", true); return; }
-    const label = btn.textContent;
     btn.disabled = true; btn.textContent = "Mail wird geladen …";
     try {
-      const m = (ar.mailDocs || []).find(x => x.id === id);
-      const s = sugOf(m);
-      const parts = docParts(PP.mailTools.parseEml(await PP.mailTools.fetchEml(id)));
+      const m = PP.mailTools.parseEml(await PP.mailTools.fetchEml(id));
+      let parts = m.files.filter(f => !f.inline && (isDocFile(f.name) || /pdf/i.test(f.type)));
+      if (!parts.length) parts = m.files.filter(f => !f.inline && f.bytes.length > 5000);
       if (!parts.length) throw new Error("In dieser Mail ist kein Anhang zum Ablegen.");
-      const pick = s && s.file ? [parts.find(f => f.name === s.file) || parts[0]] : parts.slice(0, 5);
-      const files = pick.map(f => new File([f.bytes], f.name, { type: f.type || "application/octet-stream" }));
+      const files = parts.slice(0, 5).map(f => new File([f.bytes], f.name, { type: f.type || "application/pdf" }));
       closeSheets();
       openAdd(files);
       ar.mailDoc = id;
-      if (s && files.length === 1) {
-        ar.aiToken++;   // eigene KI-Abfrage im Formular nicht mehr nötig
-        applySuggestion({ ...s, tag_ids: [] }, true);
-        aiStatus("✨ Vorschlag aus der Mail eingetragen – bitte prüfen.");
-      }
     } catch (err) {
       toast(err.message, true);
-      btn.disabled = false; btn.textContent = label;
+      btn.disabled = false; btn.textContent = "🗄️ Ablegen";
     }
   }
 
-  // Ein-Klick-Weg: mit dem KI-Vorschlag direkt in HiDrive ablegen
-  async function quickTake(id, btn) {
-    const m = (ar.mailDocs || []).find(x => x.id === id);
-    const s = sugOf(m);
-    if (!s) { takeMail(id, btn); return; }
-    if (!PP.mailTools) { toast("Bitte die App neu laden.", true); return; }
-    btn.disabled = true; btn.textContent = "Mail wird geladen …";
-    try {
-      const parts = docParts(PP.mailTools.parseEml(await PP.mailTools.fetchEml(id)));
-      const part = parts.find(f => f.name === s.file) || parts[0];
-      if (!part) throw new Error("In dieser Mail ist kein Anhang zum Ablegen.");
-      const file = new File([part.bytes], part.name, { type: part.type || "application/octet-stream" });
-      let text = "", pages = null;
-      if (canRead(file.name, file.type)) {
-        btn.textContent = "Text wird gelesen …";
-        try { ({ text, pages } = await extractText(file, file.name, file.type)); } catch (err) { console.warn("Text:", err); }
-      }
-      btn.textContent = "Wird abgelegt …";
-      const category = (s.category || "Sonstiges").slice(0, 60);
-      const title = (s.title || splitName(file.name).title).slice(0, 200);
-      const date = s.doc_date || null;
-      const up = await uploadFile(file, category, nameFor(title, date, category, file.name));
-      const { data: doc, error } = await sb.from("archive_docs").insert({
-        household_id: hid(), category, doc_date: date, notes: String(s.notes || "").slice(0, 2000), tag_ids: [], is_private: false,
-        title, file_name: (up.name || file.name).slice(0, 255), file_path: up.path,
-        size: file.size, mime: file.type || "", pages, text_content: text
-      }).select("id").single();
-      if (error) throw error;
-      const dls = (s.deadlines || []).filter(x => x.title && x.due_date);
-      if (dls.length && ar.deadlines) {
-        const r = await sb.from("archive_deadlines").insert(dls.map(x => dlRow(doc.id, x)));
-        if (r.error) console.warn("Fristen:", r.error);
-      }
-      await markMail(id, "abgelegt");
-      toast(`Abgelegt: ${title} → ${category}${dls.length ? ` · ⏰ ${dls.length} Frist${dls.length === 1 ? "" : "en"}` : ""}`);
-      await loadAll(); render(); loadFolders();
-    } catch (err) {
-      toast(err.message || translateError(err), true);
-      btn.disabled = false; btn.textContent = "✅ Ablegen";
-    }
-  }
   $("#ar-mail-bar").addEventListener("click", e => {
     if (!e.target.closest("#btn-ar-maildocs")) return;
     renderMailDocs();
@@ -1558,7 +1524,6 @@
   $("#ar-maildocs-body").addEventListener("click", async e => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.mdQuick) { quickTake(b.dataset.mdQuick, b); return; }
     if (b.dataset.mdTake) { takeMail(b.dataset.mdTake, b); return; }
     if (b.dataset.mdSkip) { markMail(b.dataset.mdSkip, "ignoriert"); return; }
     if (b.id === "btn-md-skipall" && confirm("Alle gefundenen Mails ignorieren? Sie bleiben im Mail-Archiv, werden hier aber nicht mehr vorgeschlagen.")) markMail((ar.mailDocs || []).map(m => m.id), "ignoriert");
