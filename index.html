@@ -711,8 +711,9 @@
      <div id="view-media" class="view" hidden>
       <div class="media-toolbar">
         <select id="media-genre" aria-label="Genre"></select>
-        <label class="switch switch-sm"><input type="checkbox" id="media-show-done"><span class="small">Erledigte zeigen</span></label>
+        <label class="switch switch-sm"><input type="checkbox" id="media-show-done"><span class="small">Erledigte</span></label>
         <span class="spacer"></span>
+        <button class="icon-btn" id="btn-music-artists" aria-label="Neue Musik – Künstler folgen" title="Künstler folgen">🎧</button>
         <button class="icon-btn icon-btn-accent" id="btn-media-add" aria-label="Medium hinzufügen" title="Hinzufügen">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
         </button>
@@ -1947,6 +1948,23 @@
   </div>
 
   <!-- Medium hinzufügen / bearbeiten -->
+  <div id="sheet-music" class="sheet" hidden role="dialog" aria-label="Neue Musik">
+    <div class="sheet-handle"></div>
+    <div class="panel-head">
+      <h2>🎧 Neue Musik</h2>
+      <button class="icon-btn" data-close-sheet aria-label="Schließen">✕</button>
+    </div>
+    <p class="muted small">Folge deinen Lieblingskünstlern. Neue Singles, EPs und Alben (auch Vorbestellungen) landen automatisch hier in „Neue Medien“ – mit Push an dich und im Wochenrückblick. Daten: Apple Music.</p>
+    <form id="form-music-search" class="form music-search" autocomplete="off">
+      <input type="search" name="q" placeholder="Künstler suchen, z. B. David Guetta" maxlength="100" required>
+      <button type="submit" class="btn btn-secondary">Suchen</button>
+    </form>
+    <div id="music-results"></div>
+    <h3 class="music-h">Du folgst</h3>
+    <div id="music-artists"></div>
+    <button type="button" class="link" id="btn-music-check">Jetzt nach Neuem suchen</button>
+  </div>
+
   <div id="sheet-media" class="sheet" hidden role="dialog" aria-label="Medium">
     <div class="sheet-handle"></div>
     <div class="panel-head">

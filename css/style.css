@@ -2019,3 +2019,16 @@ body.has-bg[data-view="home"] h2 { text-shadow: 0 1px 6px color-mix(in srgb, var
 .ml-doc-kind { font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--surface-2); }
 .ml-doc-subj { font-weight: 600; overflow-wrap: anywhere; }
 .ml-doc .btn-row { margin-top: 4px; align-items: center; }
+
+/* Neue Musik (Schritt 54) */
+.music-search { display: flex; gap: 8px; flex-direction: row; }
+.music-search input { flex: 1; }
+.music-h { margin: 18px 0 6px; font-size: .95rem; }
+.music-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line, #E2D9CA); }
+.music-row .music-main { flex: 1; min-width: 0; }
+.music-row .music-name { font-weight: 600; }
+.music-row .music-sub { font-size: .8rem; color: var(--muted, #6B706B); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-row .switch { flex-shrink: 0; }
+#music-results:empty, #music-artists:empty { display: none; }
+.media-toolbar { gap: 8px; }
+.media-toolbar #btn-music-artists { width: 42px; height: 42px; flex-shrink: 0; font-size: 1.15rem; }

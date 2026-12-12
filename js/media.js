@@ -411,6 +411,115 @@
   $("#media-genre").addEventListener("change", e => { md.genre = e.target.value; render(); });
   $("#media-show-done").addEventListener("change", e => { md.showDone = e.target.checked; render(); });
 
+  // ---------- Neue Musik: Künstler folgen (Schritt 54) ----------
+  const mu = { artists: [], results: [] };
+
+  async function callDigest(action, payload) {
+    const { data, error } = await sb.functions.invoke("digest", { body: { action, ...payload } });
+    if (error) {
+      let msg = error.message;
+      try { const raw = await error.context.text(); try { const j = JSON.parse(raw); msg = j.error || j.message || raw; } catch { if (raw) msg = raw.slice(0, 200); } } catch { /* egal */ }
+      throw new Error(msg);
+    }
+    return data || {};
+  }
+
+  async function loadArtists() {
+    const { data, error } = await sb.from("music_artists").select("*").eq("user_id", state.session.user.id).order("name");
+    if (error) {
+      if (/music_artists/.test(error.message || "")) throw new Error("Bitte zuerst das SQL aus Schritt 54 in Supabase ausführen.");
+      throw error;
+    }
+    mu.artists = data || [];
+  }
+
+  function renderArtists() {
+    const followed = new Set(mu.artists.map(a => String(a.apple_id)));
+    $("#music-results").innerHTML = mu.results.map(a => `<div class="music-row">
+      <div class="music-main"><div class="music-name">${escapeHtml(a.name)}</div><div class="music-sub">${escapeHtml(a.genre || "")}</div></div>
+      ${followed.has(String(a.id)) ? `<span class="muted small">✓ folgst du</span>` : `<button type="button" class="btn btn-small" data-mu-follow="${a.id}">Folgen</button>`}
+    </div>`).join("");
+    $("#music-artists").innerHTML = mu.artists.length ? mu.artists.map(a => `<div class="music-row">
+      <div class="music-main"><div class="music-name">${escapeHtml(a.name)}</div><div class="music-sub">${escapeHtml(a.genre || "")}${a.last_checked ? " · geprüft " + new Date(a.last_checked).toLocaleDateString("de-DE") : " · wird bald geprüft"}</div></div>
+      <label class="switch switch-sm" title="Push bei Neuem"><input type="checkbox" data-mu-push="${a.id}" ${a.push ? "checked" : ""}><span class="small">Push</span></label>
+      <button type="button" class="icon-btn small" data-mu-del="${a.id}" aria-label="Nicht mehr folgen">✕</button>
+    </div>`).join("") : `<p class="muted small">Noch keine Künstler – oben suchen und auf „Folgen“ tippen.</p>`;
+  }
+
+  $("#btn-music-artists").addEventListener("click", async () => {
+    mu.results = [];
+    $("#form-music-search").reset();
+    openSheet("sheet-music");
+    try { await loadArtists(); renderArtists(); } catch (err) { toast(PP.translateError(err), true); }
+  });
+
+  $("#form-music-search").addEventListener("submit", e => {
+    e.preventDefault();
+    const f = e.target;
+    PP.withBusy(f, async () => {
+      const r = await callDigest("artist_search", { q: f.q.value.trim() });
+      if (!Array.isArray(r.artists)) throw new Error("Die Funktion „digest“ kennt die Musik-Suche noch nicht – bitte den neuen Code deployen.");
+      mu.results = r.artists;
+      if (!mu.results.length) toast("Kein Künstler gefunden.");
+      renderArtists();
+    });
+  });
+
+  $("#sheet-music").addEventListener("click", async e => {
+    const fol = e.target.closest("[data-mu-follow]");
+    const del = e.target.closest("[data-mu-del]");
+    try {
+      if (fol) {
+        const a = mu.results.find(x => String(x.id) === fol.dataset.muFollow);
+        if (!a) return;
+        fol.disabled = true;
+        const { data, error } = await sb.from("music_artists").insert({
+          household_id: state.household.id, apple_id: a.id, name: a.name, genre: (a.genre || "").slice(0, 80), url: a.url || "" }).select().single();
+        if (error) throw error;
+        mu.artists.push(data);
+        mu.artists.sort((x, y) => x.name.localeCompare(y.name, "de"));
+        renderArtists();
+        toast(`Du folgst jetzt ${a.name}. Neues der letzten Wochen kommt gleich in die Liste.`);
+        callDigest("music_check", {}).then(r => { if (r.added) { toast(`🎧 ${r.added} neue Veröffentlichung${r.added === 1 ? "" : "en"} hinzugefügt.`); loadAll().then(render).catch(() => {}); } }).catch(() => {});
+      } else if (del) {
+        const a = mu.artists.find(x => x.id === del.dataset.muDel);
+        if (!a) return;
+        const { error } = await sb.from("music_artists").delete().eq("id", a.id);
+        if (error) throw error;
+        mu.artists = mu.artists.filter(x => x.id !== a.id);
+        renderArtists();
+        toast(`Du folgst ${a.name} nicht mehr.`);
+      }
+    } catch (err) {
+      if (fol) fol.disabled = false;
+      toast(PP.translateError(err), true);
+    }
+  });
+
+  $("#sheet-music").addEventListener("change", async e => {
+    const cb = e.target.closest("[data-mu-push]");
+    if (!cb) return;
+    const { error } = await sb.from("music_artists").update({ push: cb.checked }).eq("id", cb.dataset.muPush);
+    if (error) { cb.checked = !cb.checked; toast(PP.translateError(error), true); return; }
+    const a = mu.artists.find(x => x.id === cb.dataset.muPush);
+    if (a) a.push = cb.checked;
+  });
+
+  $("#btn-music-check").addEventListener("click", async e => {
+    const btn = e.currentTarget, label = btn.textContent;
+    btn.disabled = true; btn.textContent = "Suche läuft …";
+    try {
+      const r = await callDigest("music_check", {});
+      toast(r.added ? `🎧 ${r.added} neue Veröffentlichung${r.added === 1 ? "" : "en"} hinzugefügt.` : "Nichts Neues – alles schon in der Liste.");
+      await loadArtists(); renderArtists();
+      if (r.added) { await loadAll(); render(); }
+    } catch (err) {
+      toast(PP.translateError(err), true);
+    } finally {
+      btn.disabled = false; btn.textContent = label;
+    }
+  });
+
   // ---------- Kachel ----------
   async function refreshTile() {
     if (!state.household) return;
