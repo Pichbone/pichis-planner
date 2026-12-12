@@ -13,7 +13,7 @@
 
   const GROUPS = [
     ["familie", "👨‍👩‍👧 Familie"], ["freunde", "🤝 Freunde"], ["handwerker", "🔧 Handwerker"], ["aerzte", "🩺 Ärzte"],
-    ["schule", "🏫 Schule & Kita"], ["behoerden", "🏛️ Behörden"], ["arbeit", "💼 Arbeit"], ["sonstiges", "📇 Sonstiges"]
+    ["schule", "🏫 Schule & Kita"], ["behoerden", "🏛️ Behörden"], ["arbeit", "💼 Arbeit"], ["restaurants", "🍽️ Restaurants"], ["freizeit", "🎡 Freizeit"], ["sonstiges", "📇 Sonstiges"]
   ];
   const GROUP = Object.fromEntries(GROUPS);
   const PHONE_LABELS = ["mobil", "privat", "Arbeit", "Fax", "Notfall", "sonstige"];
@@ -24,6 +24,7 @@
 
   function sqlHint(err) {
     const m = (err && err.message) || "";
+    if (/grp|check constraint/.test(m)) return "Für die neuen Gruppen bitte zuerst in Supabase ausführen: alter table contacts drop constraint if exists contacts_grp_check;";
     if (/website/.test(m)) return "Für die Homepage bitte zuerst das SQL „alter table contacts add column website text“ in Supabase ausführen.";
     return /contacts|does not exist|schema cache/.test(m) ? "Bitte zuerst das SQL aus Schritt 50 in Supabase ausführen." : translateError(err);
   }
