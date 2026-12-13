@@ -24,6 +24,7 @@
     cache: new Map(),         // Zeitraum → { events, errors }
     month: firstOfMonth(new Date()),
     selected: isoDate(new Date()),
+    view: ["day", "month", "year", "list"].includes(storageGet("pp_cal_view")) ? storageGet("pp_cal_view") : "month",
     hidden: new Set(JSON.parse(storageGet("pp_cal_hidden") || "[]")),
     tagFilter: storageGet("pp_cal_tag") || "",
     showTodos: storageGet("pp_cal_todos") === "1",
@@ -105,6 +106,19 @@
   function rangeOf(month) {
     const start = gridStart(month);
     return { start, end: addDays(start, 42), key: isoDate(start) };
+  }
+  const LIST_DAYS = 60;
+  // Zeitraum der aktuellen Ansicht (Tag nutzt den Monat, in dem der Tag liegt)
+  function viewRange() {
+    if (cal.view === "year") {
+      const y = cal.month.getFullYear();
+      return { start: new Date(y, 0, 1), end: new Date(y + 1, 0, 1), key: "y" + y };
+    }
+    if (cal.view === "list") {
+      const start = parseIso(cal.selected);
+      return { start, end: addDays(start, LIST_DAYS), key: "l" + cal.selected };
+    }
+    return rangeOf(cal.month);
   }
 
   // Aufgaben und Einkaufsliste für die Kalenderansicht (nur wenn eingeschaltet)
@@ -192,7 +206,7 @@
 
   async function loadEvents(force = false) {
     loadExtras().then(() => render()).catch(err => console.warn(err));
-    const { start, end, key } = rangeOf(cal.month);
+    const { start, end, key } = viewRange();
     const token = ++cal.loadToken;
 
     if (!force && cal.cache.has(key)) {
@@ -330,6 +344,120 @@
     return "Ganztägig";
   }
 
+  function eventRow(ev, day) {
+    const meta = metaOf(ev);
+    const tags = meta ? meta.tag_ids.map(id => cal.tags.find(t => t.id === id)).filter(Boolean) : [];
+    const members = meta ? meta.member_ids.filter(id => memberName(id)) : [];
+    const owner = ev.owner_id !== state.session.user.id ? " · " + escapeHtml(memberName(ev.owner_id)) : "";
+    return `<li><button class="event" data-event="${escapeHtml(ev.id)}" style="--cal:${escapeHtml(ev.calendar_color)}">
+      <span class="event-time">${eventTime(ev, day)}</span>
+      <span class="event-body">
+        <span class="event-title">${escapeHtml(ev.title)}${ev.recurring ? ' <span class="muted">🔁</span>' : ""}</span>
+        ${ev.location ? `<span class="event-sub">📍 ${escapeHtml(ev.location)}</span>` : ""}
+        ${guestLine(ev)}
+        <span class="event-sub">${escapeHtml(ev.calendar_name)}${owner}</span>
+        ${tags.length ? `<span class="tag-row">${tags.map(t => tagChip(t)).join("")}</span>` : ""}
+      </span>
+      ${members.length ? `<span class="event-people">${members.map(avatar).join("")}</span>` : ""}
+    </button></li>`;
+  }
+
+  // ---------- Ansicht „Tag“: Zeitleiste ----------
+  const HOUR_PX = 48;
+  function renderTimeline(dayList) {
+    const day = cal.selected;
+    const dayStart = parseIso(day);
+    const allDay = dayList.filter(ev => eventTime(ev, day) === "Ganztägig");
+    const timed = dayList.filter(ev => !allDay.includes(ev)).map(ev => {
+      const s = Math.max(0, (new Date(ev.start) - dayStart) / 6e4);
+      const e = Math.min(1440, Math.max(s + 20, (new Date(ev.end) - dayStart) / 6e4));
+      return { ev, s, e };
+    }).sort((a, b) => a.s - b.s || b.e - a.e);
+    let from = 7, to = 21;
+    for (const t of timed) { from = Math.min(from, Math.floor(t.s / 60)); to = Math.max(to, Math.ceil(t.e / 60)); }
+    // Überschneidungen nebeneinander
+    let cluster = [], clusterEnd = -1;
+    const flush = () => { const n = Math.max(...cluster.map(c => c.col)) + 1; cluster.forEach(c => { c.cols = n; }); cluster = []; };
+    for (const t of timed) {
+      if (t.s >= clusterEnd && cluster.length) flush();
+      const used = new Set(cluster.filter(c => c.e > t.s).map(c => c.col));
+      let col = 0; while (used.has(col)) col++;
+      t.col = col; cluster.push(t); clusterEnd = Math.max(clusterEnd, t.e);
+    }
+    if (cluster.length) flush();
+    const now = new Date();
+    const nowMin = isoDate(now) === day ? (now - dayStart) / 6e4 : -1;
+    let html = allDay.length ? `<div class="tl-allday">${allDay.map(ev => `<button class="tl-chip" data-event="${escapeHtml(ev.id)}" style="--cal:${escapeHtml(ev.calendar_color)}">${escapeHtml(ev.title)}</button>`).join("")}</div>` : "";
+    html += `<div class="tl" style="height:${(to - from) * HOUR_PX}px">`;
+    for (let h = from; h < to; h++) html += `<div class="tl-hour" style="top:${(h - from) * HOUR_PX}px"><span>${String(h).padStart(2, "0")}:00</span></div>`;
+    if (nowMin >= from * 60 && nowMin <= to * 60) html += `<div class="tl-now" style="top:${(nowMin / 60 - from) * HOUR_PX}px"></div>`;
+    for (const t of timed) {
+      const top = (t.s / 60 - from) * HOUR_PX, h = Math.max(22, (t.e - t.s) / 60 * HOUR_PX - 2);
+      const w = 100 / t.cols;
+      const guests = cal.guests.get(t.ev.uid);
+      html += `<button class="tl-ev" data-event="${escapeHtml(t.ev.id)}" style="--cal:${escapeHtml(t.ev.calendar_color)};top:${top.toFixed(1)}px;height:${h.toFixed(1)}px;left:calc(${(t.col * w).toFixed(3)}% + 2px);width:calc(${w.toFixed(3)}% - 4px)">
+        <span class="tl-title">${escapeHtml(t.ev.title)}</span>
+        <span class="tl-sub">${eventTime(t.ev, day)}${t.ev.location ? " · " + escapeHtml(t.ev.location) : ""}${guests && guests.length ? " · 👥 " + escapeHtml(guests.map(g => g.name).join(", ")) : ""}</span></button>`;
+    }
+    html += `</div>`;
+    if (!dayList.length) html = `<p class="muted cal-empty">${cal.loading ? "Termine werden geladen …" : "Keine Termine."}</p>` + html;
+    $("#cal-timeline").innerHTML = html;
+  }
+
+  // ---------- Ansicht „Jahr“ ----------
+  function renderYear(byDay) {
+    const y = cal.month.getFullYear();
+    const today = isoDate(new Date());
+    let html = "";
+    for (let m = 0; m < 12; m++) {
+      const first = new Date(y, m, 1);
+      const start = gridStart(first);
+      let cells = "";
+      for (let i = 0; i < 42; i++) {
+        const d = addDays(start, i);
+        if (d.getMonth() !== m) { cells += `<span class="yr-d other"></span>`; continue; }
+        const iso = isoDate(d);
+        const n = (byDay.get(iso) || []).length + bdaysOn(iso).length;
+        const cls = ["yr-d"]; if (n) cls.push("has", "n" + Math.min(n, 3)); if (iso === today) cls.push("today");
+        cells += `<button class="${cls.join(" ")}" data-year-day="${iso}" aria-label="${longDate(iso)}${n ? `, ${n} Einträge` : ""}">${d.getDate()}</button>`;
+      }
+      html += `<div class="yr-m"><button class="yr-title" data-year-month="${m}">${MONTHS[m]}</button>
+        <div class="yr-grid">${["M", "D", "M", "D", "F", "S", "S"].map(w => `<span class="yr-wd">${w}</span>`).join("")}${cells}</div></div>`;
+    }
+    $("#cal-year").innerHTML = `<div class="yr">${html}</div>`;
+  }
+
+  // ---------- Ansicht „Liste“ ----------
+  function renderAgenda(byDay) {
+    const start = parseIso(cal.selected);
+    const today = isoDate(new Date());
+    let html = "";
+    for (let i = 0; i < LIST_DAYS; i++) {
+      const iso = isoDate(addDays(start, i));
+      const evs = byDay.get(iso) || [];
+      const bds = bdaysOn(iso);
+      if (!evs.length && !bds.length) continue;
+      html += `<h4 class="cal-sub ag-day${iso === today ? " today" : ""}"><button class="link" data-year-day="${iso}">${iso === today ? "Heute · " : ""}${longDate(iso)}</button></h4>
+        <ul class="events">${evs.map(ev => eventRow(ev, iso)).join("")}
+        ${bds.map(b => `<li><button class="event event-bday" data-cal-bday="${escapeHtml(b.id)}"><span class="event-time">🎂</span>
+          <span class="event-body"><span class="event-title">${escapeHtml(b.name)}</span></span></button></li>`).join("")}</ul>`;
+    }
+    $("#cal-agenda").innerHTML = html || `<p class="muted cal-empty">${cal.loading ? "Termine werden geladen …" : `Keine Termine in den nächsten ${LIST_DAYS} Tagen.`}</p>`;
+  }
+
+  function viewTitle() {
+    if (cal.view === "day") {
+      const d = parseIso(cal.selected);
+      return `<span class="m-long">${d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "long" })}</span><span class="m-short">${d.toLocaleDateString("de-DE", { day: "numeric", month: "short" })}</span>`;
+    }
+    if (cal.view === "year") return String(cal.month.getFullYear());
+    if (cal.view === "list") {
+      const d = parseIso(cal.selected);
+      return `<span class="m-long">ab ${d.toLocaleDateString("de-DE", { day: "numeric", month: "long" })}</span><span class="m-short">ab ${d.toLocaleDateString("de-DE", { day: "numeric", month: "short" })}</span>`;
+    }
+    return null;
+  }
+
   function render() {
     if (!cal.active) return;
     const byDay = eventsByDay();
@@ -393,23 +521,7 @@
     const dayList = byDay.get(cal.selected) || [];
     $("#cal-day-title").textContent = cal.selected === today ? "Heute · " + longDate(cal.selected) : longDate(cal.selected);
     $("#cal-day-list").innerHTML = dayList.length
-      ? `<ul class="events">${dayList.map(ev => {
-          const meta = metaOf(ev);
-          const tags = meta ? meta.tag_ids.map(id => cal.tags.find(t => t.id === id)).filter(Boolean) : [];
-          const members = meta ? meta.member_ids.filter(id => memberName(id)) : [];
-          const owner = ev.owner_id !== state.session.user.id ? " · " + escapeHtml(memberName(ev.owner_id)) : "";
-          return `<li><button class="event" data-event="${escapeHtml(ev.id)}" style="--cal:${escapeHtml(ev.calendar_color)}">
-            <span class="event-time">${eventTime(ev, cal.selected)}</span>
-            <span class="event-body">
-              <span class="event-title">${escapeHtml(ev.title)}${ev.recurring ? ' <span class="muted">🔁</span>' : ""}</span>
-              ${ev.location ? `<span class="event-sub">📍 ${escapeHtml(ev.location)}</span>` : ""}
-              ${guestLine(ev)}
-              <span class="event-sub">${escapeHtml(ev.calendar_name)}${owner}</span>
-              ${tags.length ? `<span class="tag-row">${tags.map(t => tagChip(t)).join("")}</span>` : ""}
-            </span>
-            ${members.length ? `<span class="event-people">${members.map(avatar).join("")}</span>` : ""}
-          </button></li>`;
-        }).join("")}</ul>`
+      ? `<ul class="events">${dayList.map(ev => eventRow(ev, cal.selected)).join("")}</ul>`
       : `<p class="muted cal-empty">${cal.loading ? "Termine werden geladen …" : "Keine Termine."}</p>`;
 
     // Abendessen des Tages
@@ -508,6 +620,34 @@
     }
     $("#cal-day-extra").innerHTML = extra;
     if (extra && !dayList.length && !cal.loading) $("#cal-day-list").innerHTML = `<p class="muted cal-empty">Keine Termine.</p>`;
+
+    // Ansicht umschalten
+    const v = cal.view;
+    document.querySelectorAll("#cal-views [data-cal-view]").forEach(b => b.classList.toggle("active", b.dataset.calView === v));
+    const title = viewTitle();
+    if (title) $("#cal-month-title").innerHTML = title;
+    $("#view-calendar .cal-layout").hidden = v === "year" || v === "list";
+    $("#view-calendar .cal-layout").classList.toggle("cal-one", v === "day");
+    $("#cal-grid").parentElement.hidden = v === "day";
+    $("#cal-timeline").hidden = v !== "day";
+    $("#cal-day-list").hidden = v === "day";
+    $("#cal-day-title").hidden = v === "day";
+    $("#cal-year").hidden = v !== "year";
+    $("#cal-agenda").hidden = v !== "list";
+    if (v === "day") renderTimeline(dayList);
+    if (v === "year") renderYear(byDay);
+    if (v === "list") renderAgenda(byDay);
+    $("#cal-prev").setAttribute("aria-label", { day: "Vorheriger Tag", month: "Vorheriger Monat", year: "Vorheriges Jahr", list: "Früher" }[v]);
+    $("#cal-next").setAttribute("aria-label", { day: "Nächster Tag", month: "Nächster Monat", year: "Nächstes Jahr", list: "Später" }[v]);
+  }
+
+  function setView(v, day) {
+    if (day) cal.selected = day;
+    cal.view = v;
+    storageSet("pp_cal_view", v);
+    const sel = parseIso(cal.selected);
+    cal.month = firstOfMonth(sel);
+    loadEvents();
   }
 
   // ---------- Termin-Fenster: ansehen, anlegen, bearbeiten ----------
@@ -1300,6 +1440,33 @@
       return;
     }
     if (t.hasAttribute("data-cal-connect")) { openConnect(); return; }
+    if (t.dataset.calView) { setView(t.dataset.calView); return; }
+    if (t.dataset.yearDay) { setView("day", t.dataset.yearDay); return; }
+    if (t.dataset.yearMonth) {
+      const m = new Date(cal.month.getFullYear(), +t.dataset.yearMonth, 1);
+      const today = new Date();
+      setView("month", isoDate(m.getMonth() === today.getMonth() && m.getFullYear() === today.getFullYear() ? today : m));
+      return;
+    }
+    if ((t.id === "cal-prev" || t.id === "cal-next") && cal.view !== "month") {
+      const delta = t.id === "cal-prev" ? -1 : 1;
+      if (cal.view === "day") {
+        cal.selected = isoDate(addDays(parseIso(cal.selected), delta));
+        const d = parseIso(cal.selected);
+        if (d.getMonth() !== cal.month.getMonth() || d.getFullYear() !== cal.month.getFullYear()) { cal.month = firstOfMonth(d); loadEvents(); }
+        else render();
+      } else if (cal.view === "year") {
+        cal.month = new Date(cal.month.getFullYear() + delta, cal.month.getMonth(), 1);
+        const sel = parseIso(cal.selected);
+        cal.selected = isoDate(new Date(sel.getFullYear() + delta, sel.getMonth(), Math.min(sel.getDate(), 28)));
+        loadEvents();
+      } else {
+        cal.selected = isoDate(addDays(parseIso(cal.selected), delta * 30));
+        cal.month = firstOfMonth(parseIso(cal.selected));
+        loadEvents();
+      }
+      return;
+    }
     if (t.id === "cal-prev" || t.id === "cal-next") {
       const delta = t.id === "cal-prev" ? -1 : 1;
       cal.month = new Date(cal.month.getFullYear(), cal.month.getMonth() + delta, 1);

@@ -755,8 +755,16 @@
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--surface)"/><circle cx="15" cy="12" r="2" fill="var(--surface)"/><circle cx="7" cy="18" r="2" fill="var(--surface)"/></svg>
         </button>
       </div>
+      <div class="cal-views" id="cal-views" role="tablist" aria-label="Ansicht">
+        <button type="button" data-cal-view="day" role="tab">Tag</button>
+        <button type="button" data-cal-view="month" role="tab">Monat</button>
+        <button type="button" data-cal-view="year" role="tab">Jahr</button>
+        <button type="button" data-cal-view="list" role="tab">Liste</button>
+      </div>
       <div id="cal-notes"></div>
       <div class="chips" id="cal-tags"></div>
+      <div id="cal-year" hidden></div>
+      <div id="cal-agenda" class="cal-agenda" hidden></div>
 
       <div class="cal-layout">
         <div>
@@ -771,6 +779,7 @@
               <button class="chip chip-plan" id="cal-plan">✨ Planen</button>
             </span>
           </div>
+          <div id="cal-timeline" hidden></div>
           <div id="cal-day-list"></div>
           <div id="cal-day-extra"></div>
         </div>

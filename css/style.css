@@ -2124,3 +2124,43 @@ body.tiles-editing #view-home .tile:nth-child(2n) { animation-delay: .16s; }
 /* Kalender: Teilnehmer aus Kontakten in der Tagesliste */
 .ev-guests { white-space: normal; }
 .ev-guest.no { text-decoration: line-through; opacity: .7; }
+
+/* ---------- Kalender: Ansichten Tag / Monat / Jahr / Liste ---------- */
+.cal-views { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 3px; margin: 0 0 12px; background: var(--line); border-radius: 12px; }
+.cal-views button { font: inherit; font-size: .9rem; border: 0; background: transparent; color: var(--ink); padding: 7px 4px; border-radius: 9px; cursor: pointer; }
+.cal-views button.active { background: var(--surface); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.cal-layout.cal-one { grid-template-columns: minmax(0, 1fr); }
+.cal-layout.cal-one .cal-dayview { position: static; }
+
+/* Tag: Zeitleiste */
+.tl-allday { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px 52px; }
+.tl-chip { font: inherit; font-size: .85rem; border: 0; cursor: pointer; padding: 5px 10px; border-radius: 8px; color: var(--ink);
+  background: color-mix(in srgb, var(--cal) 18%, var(--surface)); border-left: 4px solid var(--cal); }
+.tl { position: relative; margin: 6px 0 16px 52px; }
+.tl-hour { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+.tl-hour span { position: absolute; left: -52px; top: -8px; width: 44px; text-align: right; font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tl-now { position: absolute; left: -6px; right: 0; height: 2px; background: var(--orange); z-index: 2; }
+.tl-now::before { content: ""; position: absolute; left: -4px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--orange); }
+.tl-ev { position: absolute; font: inherit; text-align: left; cursor: pointer; overflow: hidden; z-index: 1;
+  display: flex; flex-direction: column; gap: 1px; padding: 4px 7px; border: 0; border-radius: 8px; color: var(--ink);
+  background: color-mix(in srgb, var(--cal) 20%, var(--surface)); border-left: 4px solid var(--cal); }
+.tl-title { font-weight: 600; font-size: .88rem; line-height: 1.2; }
+.tl-sub { font-size: .75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Jahr */
+.yr { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.yr-m { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; }
+.yr-title { font: inherit; font-weight: 700; font-size: .9rem; border: 0; background: none; color: var(--green); padding: 2px 4px 6px; cursor: pointer; }
+.yr-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; }
+.yr-wd { text-align: center; font-size: .6rem; color: var(--muted); }
+.yr-d { font: inherit; font-size: .68rem; border: 0; background: none; color: var(--ink); aspect-ratio: 1; border-radius: 50%; padding: 0; cursor: pointer; font-variant-numeric: tabular-nums; }
+.yr-d.other { visibility: hidden; }
+.yr-d.has.n1 { background: color-mix(in srgb, var(--green) 18%, transparent); }
+.yr-d.has.n2 { background: color-mix(in srgb, var(--green) 38%, transparent); }
+.yr-d.has.n3 { background: color-mix(in srgb, var(--green) 60%, transparent); color: #fff; font-weight: 600; }
+.yr-d.today { outline: 2px solid var(--orange); outline-offset: -1px; font-weight: 700; }
+
+/* Liste */
+.cal-agenda .ag-day { margin: 16px 0 8px; }
+.cal-agenda .ag-day .link { font-weight: 600; color: inherit; }
+.cal-agenda .ag-day.today .link { color: var(--orange); }
