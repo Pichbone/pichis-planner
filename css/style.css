@@ -2189,3 +2189,7 @@ body.tiles-editing #view-home .tile:nth-child(2n) { animation-delay: .16s; }
 .sheet-tall { max-height: 94vh; max-height: 94dvh; }
 .sheet .chips { touch-action: pan-x pan-y; }
 #sheet-sub { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+
+/* Version oben rechts */
+.topbar-version { margin-left: auto; margin-right: 6px; font-size: .7rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .85; }
+.topbar-version:empty { display: none; }

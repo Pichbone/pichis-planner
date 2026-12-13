@@ -293,6 +293,9 @@
     renderDigestSettings();
     renderWeeklySettings();
     $("#app-version").textContent = cfg.APP_VERSION;
+    // Version und Datum oben rechts (Datum aus APP_DATE, Format JJJJ-MM-TT)
+    const vd = cfg.APP_DATE ? new Date(cfg.APP_DATE + "T12:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
+    $("#topbar-version").textContent = `v${cfg.APP_VERSION}${vd ? " · " + vd : ""}`;
 
     renderInstallHint();
   }
