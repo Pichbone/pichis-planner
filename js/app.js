@@ -227,6 +227,7 @@
     "gesundheit": { id: "health", title: "Gesundheit", module: "health" },
     "suche": { id: "search", title: "Suche", module: "search" },
     "auto": { id: "car", title: "Auto", module: "car" },
+    "abos": { id: "subs", title: "Abos & Verträge", module: "subs" },
     "wuensche": { id: "gifts", title: "Wunschliste", module: "gifts" },
     "mails": { id: "mails", title: "Mail-Archiv", module: "mails" },
     "kontakte": { id: "contacts", title: "Kontakte", module: "contacts" }

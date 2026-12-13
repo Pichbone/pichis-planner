@@ -2164,3 +2164,21 @@ body.tiles-editing #view-home .tile:nth-child(2n) { animation-delay: .16s; }
 .cal-agenda .ag-day { margin: 16px 0 8px; }
 .cal-agenda .ag-day .link { font-weight: 600; color: inherit; }
 .cal-agenda .ag-day.today .link { color: var(--orange); }
+
+/* ---------- Abos & Verträge ---------- */
+:root { --subs: #7C3AED; --subs-soft: #F1EBFD; }
+@media (prefers-color-scheme: dark) { :root { --subs: #C4A5F7; --subs-soft: #241C33; } }
+.tile-subs { border-color: var(--subs); background: var(--subs-soft); } .tile-subs .tile-status { color: var(--subs); }
+#view-subs .car-bar span { background: var(--subs); }
+.sx-big { color: var(--subs); }
+.sx-sum, .sx-soonbox { margin-bottom: 12px; }
+.sx-soonlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sx-soonlist li { display: grid; gap: 1px; }
+.sx-soonlist .link { text-align: left; font-weight: 600; }
+.sx-soon { color: var(--orange); }
+.sx-end { color: var(--muted); }
+.sx-cancelled .ar-title { text-decoration: line-through; opacity: .7; }
+.sx-actions { margin: 4px 0 6px; }
+.sx-row .event-people { margin-left: auto; }
+.sub-hint:empty { display: none; }
+.sub-hint { padding: 8px 10px; border-radius: 10px; background: var(--subs-soft); }

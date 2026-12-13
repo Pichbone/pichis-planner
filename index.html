@@ -243,6 +243,11 @@
           <div class="tile-name">Auto</div>
           <div class="tile-status" id="tile-car-status">Tankbuch</div>
         </a>
+        <a class="tile tile-active tile-subs" href="#/abos">
+          <div class="tile-icon">🔁</div>
+          <div class="tile-name">Abos &amp; Verträge</div>
+          <div class="tile-status" id="tile-subs-status">Kosten &amp; Fristen</div>
+        </a>
         <a class="tile tile-active tile-contacts" href="#/kontakte">
           <div class="tile-icon">📇</div>
           <div class="tile-name">Kontakte</div>
@@ -560,6 +565,12 @@
      <div id="view-car" class="view" hidden>
       <div class="chips" id="car-chips"></div>
       <div id="car-body"></div>
+     </div>
+
+     <!-- ===== Abos & Verträge ===== -->
+     <div id="view-subs" class="view" hidden>
+      <div class="chips" id="subs-chips"></div>
+      <div id="subs-body"></div>
      </div>
 
      <!-- ===== Kontakte ===== -->
@@ -1359,6 +1370,60 @@
       <button type="submit" class="btn btn-primary btn-block">Speichern</button>
     </form>
     <div class="note-actions"><span></span><button type="button" class="link danger-link" id="btn-cost-delete" hidden>Löschen</button></div>
+  </div>
+
+  <div id="sheet-sub" class="sheet sheet-tall" hidden role="dialog" aria-label="Abo oder Vertrag">
+    <div class="sheet-handle"></div>
+    <div class="panel-head">
+      <h2 id="sub-sheet-title">Neues Abo / Vertrag</h2>
+      <button class="icon-btn" data-close-sheet aria-label="Schließen">✕</button>
+    </div>
+    <form id="form-sub" class="form" autocomplete="off">
+      <label>Name <input type="text" name="sub_name" maxlength="120" placeholder="z. B. Netflix, Handyvertrag, Hausrat" required></label>
+      <label>Kategorie <select name="category"><option value="streaming">📺 Streaming &amp; TV</option><option value="musik">🎵 Musik &amp; Hörbücher</option><option value="software">☁️ Software &amp; Cloud</option><option value="handy">📱 Handy &amp; Internet</option><option value="versicherung">🛡️ Versicherungen</option><option value="energie">⚡ Strom, Gas &amp; Wasser</option><option value="sport">🏋️ Sport &amp; Fitness</option><option value="presse">📰 Zeitung &amp; Magazine</option><option value="mitglied">🎫 Vereine &amp; Mitgliedschaften</option><option value="finanzen">🏦 Bank &amp; Finanzen</option><option value="mobil">🚗 Auto &amp; Mobilität</option><option value="sonstiges">📦 Sonstiges</option></select></label>
+      <div class="form-row form-row-even">
+        <label>Betrag (€) <input type="text" inputmode="decimal" name="amount" placeholder="z. B. 13,99" required></label>
+        <label>Zahlung <select name="cycle"><option value="wöchentlich">wöchentlich</option><option value="monatlich">monatlich</option><option value="vierteljährlich">vierteljährlich</option><option value="halbjährlich">halbjährlich</option><option value="jährlich">jährlich</option></select></label>
+      </div>
+      <label>Nächste Abbuchung <span class="hint">(optional)</span><input type="date" name="next_payment"></label>
+      <div class="ct-group-label">Laufzeit &amp; Kündigung</div>
+      <div class="form-row form-row-even">
+        <label>Vertragsende / Verlängerung am <input type="date" name="renews_on"></label>
+        <label>Verlängert sich <select name="term_months"><option value="0">nicht automatisch</option><option value="1">um 1 Monat</option><option value="3">um 3 Monate</option><option value="6">um 6 Monate</option><option value="12">um 1 Jahr</option><option value="24">um 2 Jahre</option></select></label>
+      </div>
+      <div class="form-row form-row-even">
+        <label>Kündigungsfrist <input type="text" inputmode="numeric" name="notice_count" placeholder="z. B. 3"></label>
+        <label>&nbsp;<select name="notice_unit" aria-label="Einheit der Kündigungsfrist"><option value="tage">Tage</option><option value="wochen">Wochen</option><option value="monate" selected>Monate</option></select></label>
+      </div>
+      <div class="form-row form-row-even">
+        <label class="switch"><input type="checkbox" name="remind"><span>⏰ An Kündigung erinnern</span></label>
+        <label><select name="remind_days" aria-label="Wie früh erinnern"><option value="7">1 Woche vorher</option><option value="14">2 Wochen vorher</option><option value="30">1 Monat vorher</option><option value="60">2 Monate vorher</option></select></label>
+      </div>
+      <p class="small sub-hint" id="sub-hint"></p>
+      <div class="ct-group-label">Wer nutzt es?</div>
+      <div class="chips" id="sub-users"></div>
+      <label>Wer zahlt? <select name="payer_id"></select></label>
+      <div class="ct-group-label">Details</div>
+      <label>Kundennummer <span class="hint">(optional)</span><input type="text" name="customer_no" maxlength="80"></label>
+      <label>Link zum Kundenkonto / Kündigen <span class="hint">(optional)</span><input type="text" name="url" maxlength="300" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="z. B. netflix.com/cancelplan"></label>
+      <label>Vertrag im Archiv <select name="doc_id"><option value="">– kein Dokument –</option></select></label>
+      <button type="button" class="link small" id="btn-sub-doc" hidden>📄 Dokument öffnen</button>
+      <label>Notiz <input type="text" name="note" maxlength="1000" placeholder="z. B. Familien-Abo, Preiserhöhung ab März"></label>
+      <label>Gekündigt zum <span class="hint">(leer = läuft)</span><input type="date" name="cancelled_on"></label>
+      <label class="switch"><input type="checkbox" name="is_private"><span>🔒 Nur für mich sichtbar</span></label>
+      <button type="submit" class="btn btn-primary btn-block">Speichern</button>
+    </form>
+    <div class="note-actions"><span></span><button type="button" class="link danger-link" id="btn-sub-delete" hidden>Löschen</button></div>
+  </div>
+
+  <div id="sheet-subimport" class="sheet sheet-tall" hidden role="dialog" aria-label="Aus dem Archiv übernehmen">
+    <div class="sheet-handle"></div>
+    <div class="panel-head">
+      <h2>Aus dem Archiv übernehmen</h2>
+      <button class="icon-btn" data-close-sheet aria-label="Schließen">✕</button>
+    </div>
+    <p class="muted small">Antippen – Name, Frist und Dokument werden übernommen, du ergänzt nur noch den Betrag.</p>
+    <div id="subimport-list"></div>
   </div>
 
   <div id="sheet-car" class="sheet" hidden role="dialog" aria-label="Auto">
@@ -2501,6 +2566,7 @@
   <script src="/js/search.js"></script>
   <script src="/js/fridge.js"></script>
   <script src="/js/car.js"></script>
+  <script src="/js/subs.js"></script>
   <script src="/js/gifts.js"></script>
   <script src="/js/mails.js"></script>
   <script src="/js/contacts.js"></script>
