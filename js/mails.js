@@ -235,6 +235,7 @@
       <label class="ml-tags-edit">Tags <input type="text" id="ml-tags" value="${escapeHtml((r.tags || []).join(", "))}" placeholder="z. B. Rechnung, Auto"></label>
       <div class="btn-row ml-actions">
         ${o.raw ? `<button type="button" class="btn btn-small" id="btn-ml-eml">⬇️ .eml herunterladen</button>` : ""}
+        ${PP.subs ? `<button type="button" class="btn btn-small" id="btn-ml-sub">🔁 Als Abo / Vertrag</button>` : ""}
         ${m && m.html ? `<button type="button" class="btn btn-small" id="btn-ml-pdf">🗄️ Mail als Dokument ins Archiv</button>` : (m ? `<button type="button" class="btn btn-small" id="btn-ml-pdf">🗄️ Mail als Dokument ins Archiv</button>` : "")}
       </div>`;
     const fr = $("#ml-detail .ml-frame");
@@ -293,6 +294,13 @@
     if (b.dataset.mlToarchive) { const f = files[+b.dataset.mlToarchive]; toArchive(new File([f.bytes], f.name, { type: f.type })); return; }
     if (b.id === "btn-ml-eml") { openBlob(new Blob([ml.open.raw], { type: "message/rfc822" }), (ml.open.row.hidrive_path || "mail.eml").split("/").pop()); return; }
     if (b.id === "btn-ml-pdf") { toArchive(mailAsFile()); return; }
+    if (b.id === "btn-ml-sub") {
+      const r = ml.open.row;
+      const text = m ? (m.text || (m.html || "").replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&")) : (r.body_text || "");
+      closeSheets();
+      PP.subs.fromMail({ subject: (m && m.subject) || r.subject || "", from: (m && m.from) || r.from_addr || "", date: r.sent_at, text: text.slice(0, 20000) });
+      return;
+    }
   });
   $("#ml-detail").addEventListener("change", async e => {
     if (e.target.id !== "ml-tags" || !ml.open) return;

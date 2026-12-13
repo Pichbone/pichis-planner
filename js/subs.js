@@ -338,7 +338,7 @@
 
   // ---------- Aus dem Archiv übernehmen ----------
   const ARCH_CAT = [[/versicher|police|haftpflicht|hausrat|kfz/i, "versicherung"], [/handy|mobilfunk|telekom|vodafone|o2|internet|dsl|glasfaser/i, "handy"],
-    [/strom|gas|wasser|energie|stadtwerke/i, "energie"], [/fitness|sport|verein|club/i, "sport"], [/netflix|disney|prime|sky|dazn|rtl|joyn|waipu/i, "streaming"],
+    [/strom|gas|wasser|energie|stadtwerke/i, "energie"], [/fitness|fitx|mcfit|clever ?fit|gym|urban ?sports|sport|club/i, "sport"], [/mitgliedschaft|verein|adac|mitgliedsbeitrag/i, "mitglied"], [/netflix|disney|prime|sky|dazn|rtl|joyn|waipu/i, "streaming"],
     [/spotify|audible|deezer|apple music/i, "musik"], [/zeitung|magazin|abo/i, "presse"], [/kredit|konto|bank|depot/i, "finanzen"]];
   const guessCat = t => (ARCH_CAT.find(([re]) => re.test(t)) || [, "sonstiges"])[1];
   function fromDeadline(x) {
@@ -383,6 +383,70 @@
     }
   });
 
+  // ---------- Vorschlag aus Text (Dokument oder Mail) ----------
+  const DE_DATE = /(\d{1,2})\.(\d{1,2})\.(\d{2,4})/;
+  const toIso = m => { let y = +m[3]; if (y < 100) y += 2000; return `${y}-${pad(+m[2])}-${pad(+m[1])}`; };
+  function guessFromText(text) {
+    const t = String(text || "").replace(/\s+/g, " ");
+    const out = {};
+    // Betrag: bevorzugt in der Nähe von „monatlich“, „Beitrag“, „Preis“ …
+    const amounts = [...t.matchAll(/(?:(?:€|EUR)\s?(\d{1,4}(?:\.\d{3})*,\d{2})|(\d{1,4}(?:\.\d{3})*,\d{2})\s?(?:€|EUR|Euro))/gi)]
+      .map(m => ({ v: parseFloat((m[1] || m[2]).replace(/\./g, "").replace(",", ".")), i: m.index }));
+    const near = re => amounts.find(a => re.test(t.slice(Math.max(0, a.i - 80), a.i + 40)));
+    const kw = /monatlich|mtl\.?|pro monat|\/\s?monat|monatsbeitrag|beitrag|preis|grundgebühr|gesamtbetrag|rechnungsbetrag|jahresbeitrag|pro jahr|\/\s?jahr|abbuchung|lastschrift/i;
+    const a = near(kw) || amounts.find(x => x.v > 0);
+    if (a) out.amount = a.v;
+    const around = a ? t.slice(Math.max(0, a.i - 80), a.i + 60) : t;
+    if (/jährlich|jahresbeitrag|pro jahr|\/\s?jahr|jahresgebühr/i.test(around)) out.cycle = "jährlich";
+    else if (/vierteljährlich|quartal/i.test(around)) out.cycle = "vierteljährlich";
+    else if (/halbjährlich/i.test(around)) out.cycle = "halbjährlich";
+    else if (/monatlich|mtl\.?|pro monat|\/\s?monat|monatsbeitrag/i.test(around)) out.cycle = "monatlich";
+    let m = t.match(/kündigungsfrist[^.]{0,60}?(\d{1,2})\s*(monat|woche|tag)/i);
+    if (m) { out.notice_count = +m[1]; out.notice_unit = /monat/i.test(m[2]) ? "monate" : /woche/i.test(m[2]) ? "wochen" : "tage"; }
+    m = t.match(/(?:vertragsende|laufzeit bis|endet am|gültig bis|läuft bis|mindestlaufzeit bis|verlängert sich (?:am|zum))[^0-9]{0,20}(\d{1,2}\.\d{1,2}\.\d{2,4})/i);
+    if (m) { const d = m[1].match(DE_DATE); if (d) out.renews_on = toIso(d); }
+    if (/verlängert sich[^.]{0,60}(12 monate|ein(?:em)? jahr|1 jahr|jährlich)/i.test(t)) out.term_months = 12;
+    else if (/verlängert sich[^.]{0,60}(einen monat|1 monat|monatlich)/i.test(t)) out.term_months = 1;
+    m = t.match(/(?:kunden|vertrags|mitglieds|versicherungs)(?:-|\s)?(?:nummer|nr\.?)\s*[:#]?\s*([A-Z0-9][A-Z0-9\-\/]{3,24})/i);
+    if (m) out.customer_no = m[1];
+    return out;
+  }
+  // „Netflix <info@mailer.netflix.com>“ → „Netflix“
+  function nameFromSender(from) {
+    const f = String(from || "");
+    const disp = f.replace(/<[^>]*>/, "").replace(/"/g, "").trim();
+    if (disp && !/@/.test(disp) && !/^(no-?reply|info|service|kundenservice|rechnung)/i.test(disp)) return disp.replace(/\s*(GmbH|AG|SE|Kundenservice|Service|Team)\b.*$/i, "").trim() || disp;
+    const dom = (f.match(/@([^>\s]+)/) || [])[1] || "";
+    const parts = dom.split(".").filter(x => !/^(mail|mailer|email|e|news|info|service|noreply|de|com|net|org|eu|co|uk)$/i.test(x));
+    const n = parts[parts.length - 1] || dom;
+    return n ? n.charAt(0).toUpperCase() + n.slice(1) : "";
+  }
+
+  async function createFrom(src) {
+    let preset = null;
+    if (src.docId) {
+      const { docs, deadlines } = await loadDocs();
+      const d = docs.find(x => x.id === src.docId);
+      const { data } = await sb.from("archive_docs").select("title, category, text_content").eq("id", src.docId).maybeSingle();
+      const title = (data && data.title) || (d && d.title) || "";
+      const dl = deadlines.filter(x => x.doc_id === src.docId && !x.done)[0];
+      preset = { name: title, category: guessCat(title + " " + ((data && data.category) || "")), doc_id: src.docId, amount: "",
+        ...guessFromText(data && data.text_content), ...(dl ? fromDeadline(dl) : {}) };
+      preset.name = title || preset.name;
+    } else if (src.mail) {
+      const ml = src.mail;
+      const name = nameFromSender(ml.from) || ml.subject || "";
+      const when = ml.date ? new Date(ml.date).toLocaleDateString("de-DE") : "";
+      preset = { name, category: guessCat(`${name} ${ml.subject || ""} ${ml.from || ""}`), amount: "",
+        note: `Aus Mail${when ? " vom " + when : ""}: ${ml.subject || ""}`.slice(0, 300), ...guessFromText(`${ml.subject || ""} ${ml.text || ""}`) };
+    }
+    if (!preset) return;
+    const dup = sx.list.find(x => (preset.doc_id && x.doc_id === preset.doc_id) || x.name.toLowerCase() === String(preset.name).toLowerCase());
+    if (dup && confirm(`„${dup.name}“ gibt es schon. Diesen Eintrag öffnen statt einen neuen anzulegen?`)) { openEdit(dup.id); return; }
+    await openEdit(null, preset);
+    toast(preset.amount ? "Vorschlag übernommen – bitte Betrag und Fristen prüfen." : "Bitte noch den Betrag ergänzen.");
+  }
+
   // ---------- Klicks ----------
   $("#view-subs").addEventListener("click", e => {
     const b = e.target.closest("button");
@@ -404,12 +468,20 @@
     el.textContent = `${eur(live.reduce((a, s) => a + monthly(s), 0))} / Monat${soon ? ` · ⏰ ${soon} kündbar` : ""}`;
   }
 
+  // Von außen: aus Archiv-Dokument oder Mail ein Abo anlegen
+  PP.subs = {
+    fromDoc(docId) { PP.openLater("subs", { docId }, "#/abos"); },
+    fromMail(mail) { PP.openLater("subs", { mail }, "#/abos"); }
+  };
+
   PP.modules.subs = {
     async enter() {
       sx.active = true;
       sx.docs = null;
       try { await load(); } catch (err) { console.error(err); toast(sqlHint(err), true); }
       render();
+      const go = PP.takePending && PP.takePending("subs");
+      if (go) createFrom(go).catch(err => toast(err.message, true));
       syncAll().then(() => {});
     },
     leave() { sx.active = false; closeSheets(); },

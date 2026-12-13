@@ -5,7 +5,7 @@ window.PP_CONFIG = {
   SUPABASE_URL: "https://pgevrbsvyinowxrpxgpp.supabase.co",
   SUPABASE_KEY: "sb_publishable_q2ZVeMgvJyqgE_vty9zXJA_hk_vCyjm",
   FOOTBALL_DEFAULT: ["1. FC Kaiserslautern"],
-  APP_VERSION: "0.70.2",
+  APP_VERSION: "0.71.0",
   APP_DATE: "2026-12-13",   // Datum der Version (oben rechts angezeigt)
   // Ort für das Wetter oben auf der Startseite (für alle gleich)
   WEATHER: { name: "Bodenheim", lat: 49.9294, lon: 8.3117 }

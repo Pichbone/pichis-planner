@@ -694,6 +694,11 @@
     } else if (b.dataset.arCat !== undefined) {
       $("#form-ar").category.value = b.dataset.arCat;
       renderCats();
+    } else if (b.id === "btn-ar-sub") {
+      if (!ar.editing || !PP.subs) return;
+      const id = ar.editing.id;
+      closeSheets();
+      PP.subs.fromDoc(id);
     } else if (b.id === "btn-ar-recipe") {
       const d = ar.editing;
       b.disabled = true;
