@@ -2109,3 +2109,14 @@ body.tiles-editing #view-home .tile:nth-child(2n) { animation-delay: .16s; }
 .car-bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .car-bar span { display: block; height: 100%; border-radius: 3px; background: var(--car, var(--green)); }
 .car-tabs { margin: 4px 0 8px; }
+
+/* ---------- Siri-Kurzbefehle ---------- */
+.sc-list { list-style: none; margin: 8px 0; padding: 0; }
+.sc-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sc-item > span { display: grid; }
+.sc-key { margin: 8px 0; }
+.sc-code { display: block; word-break: break-all; padding: 8px 10px; margin: 6px 0; border-radius: 8px; background: var(--bg); font-size: .85rem; user-select: all; -webkit-user-select: all; }
+.sc-help { margin-top: 10px; }
+.sc-help summary { cursor: pointer; font-weight: 500; }
+.sc-help code { word-break: break-all; }
+.sc-help ol, .sc-help ul { padding-left: 20px; display: grid; gap: 6px; }

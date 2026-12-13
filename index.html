@@ -2377,6 +2377,32 @@
       </form>
     </div>
 
+    <div class="panel-section" id="sc-settings">
+      <h3>🎙️ Siri-Kurzbefehle</h3>
+      <p class="muted small">Per Siri auf die Einkaufsliste setzen, Aufgaben anlegen, Tanken eintragen oder fragen, was heute ansteht – ohne die App zu öffnen. Dafür brauchst du einen persönlichen Schlüssel.</p>
+      <div id="sc-new"></div>
+      <ul class="sc-list" id="sc-list"></ul>
+      <button type="button" class="btn btn-small" id="btn-sc-create">🔑 Schlüssel erstellen</button>
+      <details class="sc-help">
+        <summary>So legst du einen Kurzbefehl an</summary>
+        <ol class="small">
+          <li>App <strong>Kurzbefehle</strong> öffnen → <strong>＋</strong>.</li>
+          <li>Aktion <strong>„Nach Eingabe fragen“</strong> hinzufügen (z. B. „Was soll auf die Liste?“).</li>
+          <li>Aktion <strong>„Inhalte von URL abrufen“</strong> hinzufügen. URL: <code class="sc-endpoint"></code><br>
+            Auf <strong>Methode</strong> tippen → <strong>POST</strong>, Anforderungstext <strong>JSON</strong>, drei Felder (Typ Text):<br>
+            <code>key</code> = dein Schlüssel · <code>action</code> = <code>einkauf</code> · <code>text</code> = Variable <strong>„Bereitgestellte Eingabe“</strong></li>
+          <li>Aktion <strong>„Text sprechen“</strong> (oder „Ergebnis anzeigen“) mit <strong>„Inhalte von URL“</strong>.</li>
+          <li>Kurzbefehl benennen, z. B. <strong>„Einkaufsliste“</strong> – dann: <em>„Hey Siri, Einkaufsliste“</em>.</li>
+        </ol>
+        <p class="small"><strong>Weitere Befehle</strong> – gleich aufgebaut, nur <code>action</code> und Felder anders:</p>
+        <ul class="small">
+          <li><code>aufgabe</code> mit <code>text</code> – „Müll rausbringen morgen“ (heute / morgen / übermorgen wird erkannt)</li>
+          <li><code>tanken</code> mit <code>liter</code>, <code>betrag</code>, <code>km</code> – dreimal „Nach Eingabe fragen“ (Typ Zahl) davor; optional <code>auto</code> mit dem Namen</li>
+          <li><code>heute</code> ohne weitere Felder, ohne Eingabe – Siri liest fällige Aufgaben und die Zahl offener Einkäufe vor</li>
+        </ul>
+      </details>
+    </div>
+
     <div class="panel-section">
       <h3>Startseite</h3>
       <p class="muted small">Am einfachsten direkt auf der Startseite über „✏️ Anpassen“. Hier: Haken = auf der Startseite, ohne Haken = unter „Mehr“; ↑ ↓ sortieren, ↔︎ breit. Gilt nur für dich – auf all deinen Geräten.</p>
@@ -2470,5 +2496,6 @@
   <script src="/js/mails.js"></script>
   <script src="/js/contacts.js"></script>
   <script src="/js/today.js"></script>
+  <script src="/js/shortcuts.js"></script>
 </body>
 </html>
