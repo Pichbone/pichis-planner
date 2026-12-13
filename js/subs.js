@@ -236,7 +236,8 @@
     $("#btn-sub-doc").hidden = !v.doc_id;
     updateHint();
     openSheet("sheet-sub");
-    if (!s && !preset) setTimeout(() => f.sub_name.focus(), 60);
+    f.parentElement.scrollTop = 0;
+    if (!s && !preset && !matchMedia("(pointer: coarse)").matches) setTimeout(() => f.sub_name.focus(), 60);
     // Archiv-Dokumente nachladen (Verträge & Versicherungen zuerst)
     try {
       const { docs } = await loadDocs();

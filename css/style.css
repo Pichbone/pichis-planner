@@ -2182,3 +2182,10 @@ body.tiles-editing #view-home .tile:nth-child(2n) { animation-delay: .16s; }
 .sx-row .event-people { margin-left: auto; }
 .sub-hint:empty { display: none; }
 .sub-hint { padding: 8px 10px; border-radius: 10px; background: var(--subs-soft); }
+
+/* Fenster (Sheets): auf dem iPhone sicher scrollbar – sichtbare Höhe (dvh) statt vh,
+   Scrollen bleibt im Fenster, unten genug Platz für den Speichern-Knopf */
+.sheet { max-height: 88vh; max-height: 88dvh; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+.sheet-tall { max-height: 94vh; max-height: 94dvh; }
+.sheet .chips { touch-action: pan-x pan-y; }
+#sheet-sub { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
