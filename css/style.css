@@ -2193,3 +2193,8 @@ body.tiles-editing #view-home .tile:nth-child(2n) { animation-delay: .16s; }
 /* Version oben rechts */
 .topbar-version { margin-left: auto; margin-right: 6px; font-size: .7rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .85; }
 .topbar-version:empty { display: none; }
+/* Größere Bildschirme (Mac, iPad): Fenster ohne transform mittig – Safari scrollt
+   Fenster mit transform nicht immer zuverlässig */
+@media (min-width: 640px) {
+  .sheet { top: 0; bottom: 0; margin: auto; transform: none; height: -webkit-fit-content; height: fit-content; }
+}
