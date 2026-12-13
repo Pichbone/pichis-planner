@@ -18,6 +18,7 @@
     calendars: [],            // sichtbare Kalender (eigene + freigegebene)
     tags: [],
     metas: new Map(),         // "kalenderId|uid" → { id, tag_ids, member_ids }
+    guests: new Map(),        // uid → [{ name, status }] – Teilnehmer aus Kontakten
     events: [],
     errors: [],
     cache: new Map(),         // Zeitraum → { events, errors }
@@ -97,6 +98,7 @@
     cal.calendars = cals.data;
     cal.tags = tags.data;
     cal.metas = new Map(metas.data.map(m => [m.calendar_id + "|" + m.uid, m]));
+    await loadGuests();
     if (cal.tagFilter && !cal.tags.some(t => t.id === cal.tagFilter)) cal.tagFilter = "";
   }
 
@@ -240,6 +242,28 @@
   }
 
   // ---------- Termine je Tag ----------
+  // Teilnehmer aus Kontakten für die Übersicht (fehlt die Tabelle, bleibt es einfach leer)
+  async function loadGuests() {
+    const { data, error } = await sb.from("event_contacts").select("event_uid, status, contacts(first_name, last_name, company)").order("created_at");
+    if (error) { cal.guests = new Map(); return; }
+    const m = new Map();
+    for (const g of data) {
+      const c = g.contacts || {};
+      const name = [c.first_name, c.last_name].filter(Boolean).join(" ") || c.company || "";
+      if (!name) continue;
+      if (!m.has(g.event_uid)) m.set(g.event_uid, []);
+      m.get(g.event_uid).push({ name, status: g.status });
+    }
+    cal.guests = m;
+  }
+  const GUEST_ICON = { zugesagt: "✅", abgesagt: "❌", vielleicht: "❔", eingeladen: "📧", offen: "" };
+  function guestLine(ev) {
+    const list = cal.guests.get(ev.uid);
+    if (!list || !list.length) return "";
+    const shown = list.slice(0, 4).map(g => `<span class="ev-guest${g.status === "abgesagt" ? " no" : ""}">${GUEST_ICON[g.status] ? GUEST_ICON[g.status] + " " : ""}${escapeHtml(g.name)}</span>`).join(", ");
+    return `<span class="event-sub ev-guests">👥 ${shown}${list.length > 4 ? ` +${list.length - 4}` : ""}</span>`;
+  }
+
   function metaOf(ev) { return cal.metas.get(ev.calendar_id + "|" + ev.uid) || null; }
 
   function passesFilter(ev) {
@@ -379,6 +403,7 @@
             <span class="event-body">
               <span class="event-title">${escapeHtml(ev.title)}${ev.recurring ? ' <span class="muted">🔁</span>' : ""}</span>
               ${ev.location ? `<span class="event-sub">📍 ${escapeHtml(ev.location)}</span>` : ""}
+              ${guestLine(ev)}
               <span class="event-sub">${escapeHtml(ev.calendar_name)}${owner}</span>
               ${tags.length ? `<span class="tag-row">${tags.map(t => tagChip(t)).join("")}</span>` : ""}
             </span>
@@ -740,7 +765,7 @@
     }
   }
 
-  const saveContacts = uid => PP.participants.saveFor("event", uid, ptEvent.get());
+  const saveContacts = async uid => { await PP.participants.saveFor("event", uid, ptEvent.get()); await loadGuests(); };
 
   $("#btn-invite-event").addEventListener("click", async () => {
     const ed = cal.editing;
@@ -768,6 +793,7 @@
           ? { ...r, status: r.status === "offen" ? "eingeladen" : r.status, invited_at: now } : r);
         await PP.participants.saveFor("event", ev.uid, next);
         ptEvent.set(next);
+        await loadGuests(); render();
         toast(`Einladung an ${res.count} ${res.count === 1 ? "Person" : "Personen"} verschickt.` +
           (res.failed.length ? ` Nicht zugestellt: ${res.failed.join(", ")}` : ""), res.failed.length > 0);
       } else {
@@ -1048,6 +1074,7 @@
       await callIcloud("delete", { calendar_id: ev.calendar_id, href: ev.href, etag: ev.etag, uid: ev.uid });
       cal.metas.delete(ev.calendar_id + "|" + ev.uid);
       await PP.participants.saveFor("event", ev.uid, []).catch(() => {});
+      cal.guests.delete(ev.uid);
       cal.cache.clear();
       closeSheets();
       toast("Termin gelöscht.");
@@ -1360,7 +1387,7 @@
     reset() {
       this.leave();
       cal.cache.clear();
-      cal.events = []; cal.calendars = []; cal.tags = []; cal.metas = new Map(); cal.me = null;
+      cal.events = []; cal.calendars = []; cal.tags = []; cal.metas = new Map(); cal.guests = new Map(); cal.me = null;
     }
   };
 })();

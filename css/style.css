@@ -2120,3 +2120,7 @@ body.tiles-editing #view-home .tile:nth-child(2n) { animation-delay: .16s; }
 .sc-help summary { cursor: pointer; font-weight: 500; }
 .sc-help code { word-break: break-all; }
 .sc-help ol, .sc-help ul { padding-left: 20px; display: grid; gap: 6px; }
+
+/* Kalender: Teilnehmer aus Kontakten in der Tagesliste */
+.ev-guests { white-space: normal; }
+.ev-guest.no { text-decoration: line-through; opacity: .7; }
