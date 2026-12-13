@@ -2096,3 +2096,16 @@ body.tiles-editing #view-home .tile:nth-child(2n) { animation-delay: .16s; }
 .pt-actions p:empty { display: none; }
 .todo-contacts-block { display: flex; flex-direction: column; gap: 8px; }
 .ml-doc-nodoc { opacity: .7; }
+
+/* ---------- Auto: Kosten ---------- */
+.car-add-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.car-add-row .car-add { margin-bottom: 0; }
+.car-costs { margin-bottom: 12px; }
+.car-costs-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+.car-odo { display: grid; text-align: right; }
+.car-bars { list-style: none; margin: 4px 0 12px; padding: 0; display: grid; gap: 8px; }
+.car-bars li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: .9rem; }
+.car-bar-v { font-variant-numeric: tabular-nums; font-weight: 600; }
+.car-bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.car-bar span { display: block; height: 100%; border-radius: 3px; background: var(--car, var(--green)); }
+.car-tabs { margin: 4px 0 8px; }

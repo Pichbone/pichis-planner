@@ -1330,6 +1330,28 @@
     <div class="note-actions"><span></span><button type="button" class="link danger-link" id="btn-fuel-delete" hidden>Löschen</button></div>
   </div>
 
+  <div id="sheet-cost" class="sheet sheet-tall" hidden role="dialog" aria-label="Autokosten">
+    <div class="sheet-handle"></div>
+    <div class="panel-head">
+      <h2 id="cost-sheet-title">Kosten</h2>
+      <button class="icon-btn" data-close-sheet aria-label="Schließen">✕</button>
+    </div>
+    <form id="form-cost" class="form" autocomplete="off">
+      <div class="form-row form-row-even">
+        <label>Datum <input type="date" name="day" required></label>
+        <label>Betrag (€) <input type="text" inputmode="decimal" name="amount" placeholder="z. B. 349,90" required></label>
+      </div>
+      <label>Art <select name="category"><option value="werkstatt">🔧 Inspektion &amp; Wartung</option><option value="reparatur">🛠️ Reparatur</option><option value="reifen">🛞 Reifen</option><option value="tuev">✅ TÜV / HU</option><option value="versicherung">🛡️ Versicherung</option><option value="steuer">🏛️ Kfz-Steuer</option><option value="finanzierung">💳 Leasing / Finanzierung</option><option value="pflege">🧽 Wäsche &amp; Pflege</option><option value="parken">🅿️ Parken &amp; Maut</option><option value="zubehoer">🧩 Zubehör</option><option value="sonstiges">📦 Sonstiges</option></select></label>
+      <label>Was genau? <span class="hint">(optional)</span><input type="text" name="cost_title" maxlength="120" placeholder="z. B. Inspektion mit Ölwechsel, Winterreifen"></label>
+      <label>Kilometerstand <span class="hint">(optional)</span><input type="text" inputmode="numeric" name="odometer"></label>
+      <label>Werkstatt / Anbieter <span class="hint">(optional)</span><input type="text" name="vendor" maxlength="120" list="cost-vendors" placeholder="z. B. Autohaus, HUK, Finanzamt"></label>
+      <datalist id="cost-vendors"></datalist>
+      <label>Notiz <input type="text" name="note" maxlength="500" placeholder="z. B. Rechnungsnummer, nächster Termin"></label>
+      <button type="submit" class="btn btn-primary btn-block">Speichern</button>
+    </form>
+    <div class="note-actions"><span></span><button type="button" class="link danger-link" id="btn-cost-delete" hidden>Löschen</button></div>
+  </div>
+
   <div id="sheet-car" class="sheet" hidden role="dialog" aria-label="Auto">
     <div class="sheet-handle"></div>
     <div class="panel-head">

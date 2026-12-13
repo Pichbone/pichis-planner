@@ -1,5 +1,5 @@
 // =========================================================
-// Pichis Planner – Auto: Tankbuch
+// Pichis Planner – Auto: Tankbuch und Kosten
 // Tankungen eintragen (auch per Foto vom Tankbeleg), Verbrauch von
 // Volltankung zu Volltankung, Kosten, Verlauf. Mehrere Autos möglich.
 // =========================================================
@@ -11,7 +11,17 @@
   const { sb, state, $, toast, escapeHtml, translateError, storageGet, storageSet, openSheet, closeSheets } = PP;
 
   const TYPES = [["e5", "Super E5"], ["e10", "Super E10"], ["diesel", "Diesel"]];
-  const ca = { active: false, cars: [], fuel: [], carId: storageGet("pp_car") || "", editId: null, editCar: null, stations: null };
+  const ca = { active: false, cars: [], fuel: [], costs: [], costsMissing: false, tab: storageGet("pp_car_tab") || "fuel",
+    carId: storageGet("pp_car") || "", editId: null, editCar: null, editCost: null, stations: null };
+
+  // Kostenarten (car_costs.category)
+  const COST_CATS = [
+    ["werkstatt", "🔧", "Inspektion & Wartung"], ["reparatur", "🛠️", "Reparatur"], ["reifen", "🛞", "Reifen"],
+    ["tuev", "✅", "TÜV / HU"], ["versicherung", "🛡️", "Versicherung"], ["steuer", "🏛️", "Kfz-Steuer"],
+    ["finanzierung", "💳", "Leasing / Finanzierung"], ["pflege", "🧽", "Wäsche & Pflege"], ["parken", "🅿️", "Parken & Maut"],
+    ["zubehoer", "🧩", "Zubehör"], ["sonstiges", "📦", "Sonstiges"]
+  ];
+  const catOf = k => COST_CATS.find(c => c[0] === k) || COST_CATS[COST_CATS.length - 1];
   const hid = () => state.household.id;
   const me = () => state.session.user.id;
   const pad = n => String(n).padStart(2, "0");
@@ -24,6 +34,7 @@
 
   function sqlHint(err) {
     const m = (err && err.message) || "";
+    if (/car_costs/.test(m)) return "Für die Autokosten bitte zuerst das SQL für car_costs in Supabase ausführen.";
     return /cars|car_fuelings|does not exist|schema cache/.test(m) ? "Bitte zuerst das SQL aus Schritt 46 in Supabase ausführen." : translateError(err);
   }
 
@@ -41,6 +52,18 @@
     if (error) throw error;
     ca.fuel = data.sort((a, b) => a.odometer - b.odometer || a.day.localeCompare(b.day));
   }
+  async function loadCosts() {
+    ca.costs = [];
+    ca.costsMissing = false;
+    if (!ca.carId) return;
+    const { data, error } = await sb.from("car_costs").select("*").eq("car_id", ca.carId).order("day", { ascending: false });
+    if (error) {
+      if (/car_costs|does not exist|schema cache/.test(error.message || "")) { ca.costsMissing = true; return; }
+      throw error;
+    }
+    ca.costs = data;
+  }
+  const loadAll = () => Promise.all([loadFuel(), loadCosts()]);
   const car = () => ca.cars.find(c => c.id === ca.carId);
   const cost = f => f.total != null ? +f.total : f.price_l != null ? +f.price_l * +f.liters : null;
 
@@ -81,6 +104,57 @@
     return { cons, avg, per100, costYear, kmMonth, last: last ? cons.get(last.id) : null, driven };
   }
 
+  // ---------- Gesamtkosten ----------
+  // Aktueller Kilometerstand und Kosten je Jahr (Sprit + alle weiteren Kosten)
+  function costStats() {
+    const odos = [...ca.fuel.map(f => ({ day: f.day, odo: +f.odometer })), ...ca.costs.filter(c => c.odometer != null).map(c => ({ day: c.day, odo: +c.odometer }))]
+      .sort((a, b) => a.odo - b.odo);
+    const odoNow = odos.length ? odos[odos.length - 1] : null;
+    const years = new Map();   // "2026" → { fuel, cats: Map }
+    const yr = y => { if (!years.has(y)) years.set(y, { fuel: 0, other: 0, cats: new Map() }); return years.get(y); };
+    for (const f of ca.fuel) yr(f.day.slice(0, 4)).fuel += cost(f) || 0;
+    for (const c of ca.costs) {
+      const y = yr(c.day.slice(0, 4));
+      y.other += +c.amount;
+      y.cats.set(c.category, (y.cats.get(c.category) || 0) + +c.amount);
+    }
+    const total = [...years.values()].reduce((a, y) => a + y.fuel + y.other, 0);
+    const dist = odos.length > 1 ? odos[odos.length - 1].odo - odos[0].odo : 0;
+    return { odoNow, years, perKm: dist >= 500 && total > 0 ? total / dist : null, total };
+  }
+
+  function costCard() {
+    const cs = costStats();
+    const year = String(new Date().getFullYear());
+    const y = cs.years.get(year) || { fuel: 0, other: 0, cats: new Map() };
+    const sum = y.fuel + y.other;
+    const rows = [["fuel", "⛽", "Sprit", y.fuel], ...[...y.cats].map(([k, v]) => { const c = catOf(k); return [k, c[1], c[2], v]; })]
+      .filter(r => r[3] > 0).sort((a, b) => b[3] - a[3]);
+    const max = Math.max(...rows.map(r => r[3]), 1);
+    const past = [...cs.years.keys()].filter(k => k !== year).sort().reverse();
+    return `<section class="card car-costs">
+      <div class="car-costs-head"><div><div class="car-big">${eur(sum)}</div><p class="muted small">Gesamtkosten ${year}</p></div>
+        ${cs.odoNow ? `<div class="car-odo"><span class="hl-stat">${km(cs.odoNow.odo)} km</span><span class="muted small">Stand ${fmtDay(cs.odoNow.day)}</span></div>` : ""}</div>
+      ${rows.length ? `<ul class="car-bars">${rows.map(r => `<li><span class="car-bar-l">${r[1]} ${escapeHtml(r[2])}</span><span class="car-bar-v">${eur(r[3])}</span>
+        <span class="car-bar"><span style="width:${Math.max(2, r[3] / max * 100).toFixed(1)}%"></span></span></li>`).join("")}</ul>` : `<p class="muted small">Für ${year} ist noch nichts eingetragen.</p>`}
+      <div class="hl-stats">
+        ${cs.perKm != null ? `<div><span class="hl-stat">${de(cs.perKm * 100, 2)} €</span><span class="muted small">pro 100 km, alles zusammen</span></div>` : ""}
+        ${past.slice(0, 3).map(k => { const p = cs.years.get(k); return `<div><span class="hl-stat">${eur(p.fuel + p.other)}</span><span class="muted small">Kosten ${k}</span></div>`; }).join("")}
+      </div>
+    </section>`;
+  }
+
+  function costList() {
+    if (ca.costsMissing) return `<p class="muted small">Für die Kosten fehlt noch die Tabelle <code>car_costs</code> – bitte das SQL in Supabase ausführen.</p>`;
+    if (!ca.costs.length) return `<p class="muted small">Noch keine Kosten. Trag Werkstatt, Versicherung, Steuer, Reifen &amp; Co. ein – mit Kilometerstand, wenn er dir bekannt ist.</p>`;
+    return `<ul class="ar-list">${ca.costs.map(c => {
+      const k = catOf(c.category);
+      return `<li><button class="ar-doc" data-cost="${c.id}"><span class="ar-icon">${k[1]}</span>
+        <span class="ar-main"><span class="ar-title">${fmtDay(c.day)} · ${escapeHtml(c.title || k[2])} · ${eur(c.amount)}</span>
+        <span class="ar-sub">${escapeHtml(k[2])}${c.odometer != null ? ` · ${km(c.odometer)} km` : ""}${c.vendor ? " · " + escapeHtml(c.vendor) : ""}${c.note ? " · " + escapeHtml(c.note) : ""}</span></span></button></li>`;
+    }).join("")}</ul>`;
+  }
+
   // ---------- Anzeige ----------
   function chart(cons) {
     const pts = ca.fuel.filter(f => cons.has(f.id)).slice(-24).map(f => ({ d: f.day, v: cons.get(f.id).l100 }));
@@ -110,7 +184,10 @@
     const s = stats();
     const warn = s.last && s.avg && s.cons.size >= 3 && s.last.l100 > s.avg * 1.15;
     box.innerHTML = `
-      <button type="button" class="btn btn-primary btn-block car-add" id="btn-car-fuel">⛽ Tanken eintragen</button>
+      <div class="car-add-row">
+        <button type="button" class="btn btn-primary car-add" id="btn-car-fuel">⛽ Tanken</button>
+        <button type="button" class="btn car-add" id="btn-car-cost">🧾 Kosten</button>
+      </div>
       <section class="card car-stats">
         <div class="car-big">${s.avg != null ? `${de(s.avg)} <small>l/100 km</small>` : "–"}</div>
         <p class="muted small">${s.avg != null ? `Ø-Verbrauch aus ${s.cons.size} Tankfüllung${s.cons.size === 1 ? "" : "en"}` : "Der Verbrauch erscheint ab der zweiten Volltankung."}</p>
@@ -123,8 +200,12 @@
         ${warn ? `<p class="small car-warn">⚠️ Die letzte Füllung lag ${Math.round((s.last.l100 / s.avg - 1) * 100)} % über deinem Schnitt – Reifendruck, Kurzstrecke oder Winter?</p>` : ""}
         ${chart(s.cons)}
       </section>
-      <h4 class="cal-sub">Tankungen</h4>
-      ${ca.fuel.length ? `<ul class="ar-list">${[...ca.fuel].reverse().map(f => {
+      ${costCard()}
+      <div class="chips car-tabs">
+        <button class="chip${ca.tab === "fuel" ? " active" : ""}" data-car-tab="fuel">⛽ Tankungen (${ca.fuel.length})</button>
+        <button class="chip${ca.tab === "costs" ? " active" : ""}" data-car-tab="costs">🧾 Kosten (${ca.costs.length})</button>
+      </div>
+      ${ca.tab === "costs" ? costList() : ca.fuel.length ? `<ul class="ar-list">${[...ca.fuel].reverse().map(f => {
         const k = s.cons.get(f.id), co = cost(f);
         return `<li><button class="ar-doc" data-fuel="${f.id}"><span class="ar-icon">⛽</span>
           <span class="ar-main"><span class="ar-title">${fmtDay(f.day)} · ${de(f.liters, 2)} l${co != null ? ` · ${eur(co)}` : ""}</span>
@@ -278,6 +359,64 @@
     });
   });
 
+  // ---------- Kosten eintragen ----------
+  function openCost(id) {
+    const c = id ? ca.costs.find(x => x.id === id) : null;
+    ca.editCost = id || null;
+    const f = $("#form-cost");
+    f.reset();
+    const odoNow = costStats().odoNow;
+    f.day.value = c ? c.day : today();
+    f.category.value = c ? c.category : "werkstatt";
+    f.cost_title.value = c ? c.title || "" : "";
+    f.amount.value = c ? de(c.amount, 2) : "";
+    f.odometer.value = c && c.odometer != null ? c.odometer : "";
+    f.odometer.placeholder = odoNow ? `zuletzt ${km(odoNow.odo)}` : "optional";
+    f.vendor.value = c ? c.vendor || "" : "";
+    f.note.value = c ? c.note || "" : "";
+    // Vorschläge: Kontakte und bisherige Werkstätten/Anbieter
+    const names = new Set(ca.costs.map(x => x.vendor).filter(Boolean));
+    $("#cost-vendors").innerHTML = [...names].map(n => `<option value="${escapeHtml(n)}">`).join("");
+    sb.from("contacts").select("first_name, last_name, company").eq("household_id", hid()).then(({ data }) => {
+      for (const k of data || []) { const n = k.company || [k.first_name, k.last_name].filter(Boolean).join(" "); if (n) names.add(n); }
+      $("#cost-vendors").innerHTML = [...names].sort((a, b) => a.localeCompare(b, "de")).map(n => `<option value="${escapeHtml(n)}">`).join("");
+    });
+    $("#cost-sheet-title").textContent = c ? "Kosten bearbeiten" : `Kosten – ${car().name}`;
+    $("#btn-cost-delete").hidden = !c;
+    openSheet("sheet-cost");
+  }
+
+  $("#form-cost").addEventListener("submit", e => {
+    e.preventDefault();
+    const f = e.target;
+    PP.withBusy(f, async () => {
+      const amount = num(f.amount.value.replace(/\.(?=\d{3}(\D|$))/g, ""));
+      if (amount == null || amount < 0 || amount > 1e6) throw new Error("Bitte den Betrag eintragen, z. B. 349,90.");
+      const odoRaw = f.odometer.value.replace(/\./g, "").trim();
+      const odo = odoRaw ? Math.round(num(odoRaw) ?? NaN) : null;
+      if (odoRaw && (!Number.isFinite(odo) || odo < 0)) throw new Error("Bitte den Kilometerstand als Zahl eintragen.");
+      const row = {
+        day: f.day.value || today(), category: f.category.value, title: f.cost_title.value.trim().slice(0, 120),
+        amount: Math.round(amount * 100) / 100, odometer: odo,
+        vendor: f.vendor.value.trim().slice(0, 120), note: f.note.value.trim().slice(0, 500)
+      };
+      const q = ca.editCost ? sb.from("car_costs").update(row).eq("id", ca.editCost) : sb.from("car_costs").insert({ ...row, household_id: hid(), car_id: ca.carId });
+      const { data, error } = await q.select().single();
+      if (error) throw new Error(sqlHint(error));
+      ca.costs = [...ca.costs.filter(x => x.id !== data.id), data].sort((a, b) => b.day.localeCompare(a.day));
+      ca.tab = "costs"; storageSet("pp_car_tab", "costs");
+      closeSheets(); render();
+      toast("Gespeichert.");
+    });
+  });
+  $("#btn-cost-delete").addEventListener("click", async () => {
+    if (!ca.editCost || !confirm("Diesen Kosteneintrag löschen?")) return;
+    const { error } = await sb.from("car_costs").delete().eq("id", ca.editCost);
+    if (error) { toast(sqlHint(error), true); return; }
+    ca.costs = ca.costs.filter(x => x.id !== ca.editCost);
+    closeSheets(); render();
+  });
+
   // ---------- Auto anlegen / bearbeiten ----------
   function openCar(id) {
     const c = id ? ca.cars.find(x => x.id === id) : null;
@@ -309,18 +448,18 @@
       if (error) throw new Error(sqlHint(error));
       ca.cars = [...ca.cars.filter(c => c.id !== data.id), data];
       ca.carId = data.id; storageSet("pp_car", data.id);
-      await loadFuel();
+      await loadAll();
       closeSheets(); render(); refreshTile();
     });
   });
   $("#btn-car-delete").addEventListener("click", async () => {
     const c = ca.cars.find(x => x.id === ca.editCar);
-    if (!c || !confirm(`„${c.name}“ mit allen Tankungen löschen?`)) return;
+    if (!c || !confirm(`„${c.name}“ mit allen Tankungen und Kosten löschen?`)) return;
     const { error } = await sb.from("cars").delete().eq("id", c.id);
     if (error) { toast(sqlHint(error), true); return; }
     ca.cars = ca.cars.filter(x => x.id !== c.id);
     ca.carId = ca.cars[0] ? ca.cars[0].id : "";
-    await loadFuel();
+    await loadAll();
     closeSheets(); render(); refreshTile();
   });
 
@@ -331,9 +470,12 @@
     if (b.dataset.carEdit) { openCar(b.dataset.carEdit); return; }
     if (b.dataset.car) {
       ca.carId = b.dataset.car; storageSet("pp_car", ca.carId);
-      try { await loadFuel(); } catch (err) { toast(sqlHint(err), true); }
+      try { await loadAll(); } catch (err) { toast(sqlHint(err), true); }
       render(); return;
     }
+    if (b.dataset.carTab) { ca.tab = b.dataset.carTab; storageSet("pp_car_tab", ca.tab); render(); return; }
+    if (b.id === "btn-car-cost") { openCost(null); return; }
+    if (b.dataset.cost) { openCost(b.dataset.cost); return; }
     if (b.id === "btn-car-fuel") { openFuel(null); return; }
     if (b.dataset.fuel) { openFuel(b.dataset.fuel); return; }
   });
@@ -352,12 +494,12 @@
   PP.modules.car = {
     async enter() {
       ca.active = true;
-      try { await loadCars(); await loadFuel(); } catch (err) { console.error(err); toast(sqlHint(err), true); }
+      try { await loadCars(); await loadAll(); } catch (err) { console.error(err); toast(sqlHint(err), true); }
       render();
     },
     leave() { ca.active = false; closeSheets(); },
-    async resume() { if (ca.active) { try { await loadCars(); await loadFuel(); render(); } catch { /* egal */ } } else refreshTile(); },
+    async resume() { if (ca.active) { try { await loadCars(); await loadAll(); render(); } catch { /* egal */ } } else refreshTile(); },
     refreshTile,
-    reset() { ca.cars = []; ca.fuel = []; }
+    reset() { ca.cars = []; ca.fuel = []; ca.costs = []; }
   };
 })();
