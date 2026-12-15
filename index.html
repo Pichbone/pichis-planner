@@ -340,6 +340,7 @@
         <span class="spacer"></span>
         <button class="chip" id="btn-todo-import" title="Aufgaben aus ICS-Datei importieren" aria-label="Aufgaben aus ICS-Datei importieren">📥</button>
         <button class="chip chip-plan" id="btn-todo-plan">✨ Planen</button>
+        <button class="chip chip-plan" id="btn-todo-check">🧭 Check</button>
       </div>
 
       <form id="form-add-todo" class="add-bar add-bar-green" autocomplete="off">
@@ -2071,6 +2072,18 @@
     <button type="button" class="link plan-again" id="btn-plan-again" hidden>↻ Neu planen</button>
   </div>
 
+  <!-- Planungs-Check -->
+  <div id="sheet-plancheck" class="sheet" hidden role="dialog" aria-label="Planungs-Check">
+    <div class="sheet-handle"></div>
+    <div class="panel-head">
+      <h2>🧭 Planungs-Check</h2>
+      <button class="icon-btn" data-close-sheet aria-label="Schließen">✕</button>
+    </div>
+    <p id="plancheck-source" class="plan-source"></p>
+    <div id="plancheck-body"></div>
+    <button type="button" class="link plan-again" id="btn-plancheck-again" hidden>↻ Neu prüfen</button>
+  </div>
+
   <!-- Medium hinzufügen / bearbeiten -->
   <div id="sheet-music" class="sheet" hidden role="dialog" aria-label="Neue Musik">
     <div class="sheet-handle"></div>
@@ -2283,7 +2296,7 @@
 
     <div class="panel-section">
       <h3>✨ Tag planen</h3>
-      <p class="muted small">Die App verteilt deine Aufgaben ohne Uhrzeit auf freie Zeiten. An die KI gehen nur Aufgaben und freie Zeitfenster – keine Termine.</p>
+      <p class="muted small">Die App verteilt deine Aufgaben ohne Uhrzeit auf freie Zeiten. An die KI gehen nur Aufgaben und freie Zeitfenster – keine Termine. Der 🧭 Check unter „Aufgaben“ schickt zusätzlich Fristen mit dem Titel des Dokuments.</p>
       <form id="form-plan" class="form">
         <label class="switch"><input type="checkbox" name="plan_ai"><span>KI (Claude) verwenden</span></label>
         <label id="plan-model-row">Modell
@@ -2543,6 +2556,7 @@
   <script src="/js/media.js"></script>
   <script src="/js/messages.js"></script>
   <script src="/js/planner.js"></script>
+  <script src="/js/plancheck.js"></script>
   <script src="/js/notes.js"></script>
   <script src="/js/journal.js"></script>
   <script src="/js/mailin.js"></script>

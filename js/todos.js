@@ -865,6 +865,7 @@
     if (t.dataset.edit) { openEdit(t.dataset.edit); return; }
     if (t.id === "btn-todo-full") { openNew($("#form-add-todo").text.value).catch(err => toast(translateError(err), true)); return; }
     if (t.id === "btn-todo-plan") { if (PP.planner) PP.planner.open(); return; }
+    if (t.id === "btn-todo-check") { if (PP.plancheck) PP.plancheck.open(); return; }
     if (t.dataset.todoTag !== undefined) {
       td.tagFilter = t.dataset.todoTag;
       storageSet("pp_todo_tag", td.tagFilter);
@@ -950,5 +951,15 @@
     }
   };
 
-  PP._todos = { parseTodo, dueLabel };
+  PP._todos = {
+    parseTodo, dueLabel,
+    async edit(id) {
+      if (!td.items.some(x => x.id === id)) await loadAll();
+      openEdit(id);
+    },
+    async reload() {
+      if (!td.active) return;
+      try { await loadAll(); render(); } catch (err) { console.warn(err); }
+    }
+  };
 })();

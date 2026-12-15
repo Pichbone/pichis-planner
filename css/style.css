@@ -2198,3 +2198,21 @@ body.tiles-editing #view-home .tile:nth-child(2n) { animation-delay: .16s; }
 @media (min-width: 640px) {
   .sheet { top: 0; bottom: 0; margin: auto; transform: none; height: -webkit-fit-content; height: fit-content; }
 }
+
+/* ---------- Planungs-Check ---------- */
+.pc-list { list-style: none; margin: 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.pc-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; background: var(--surface); }
+.pc-card.pc-done { color: var(--muted); padding: 10px 14px; }
+.pc-facts { font-size: .8rem; color: var(--muted); }
+.pc-title { font-weight: 700; margin: 2px 0 8px; overflow-wrap: anywhere; }
+.pc-idea { font-size: .92rem; display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.pc-action { font-weight: 700; color: var(--green); }
+.pc-step { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
+.pc-step input { width: 18px; height: 18px; margin: 1px 0 0; flex-shrink: 0; accent-color: var(--green); }
+.pc-card .btn-row { align-items: center; gap: 6px 12px; }
+.pc-card .btn-row .link { margin: 0; padding: 8px 0; }
+.btn-small.pc-main { background: var(--green); color: #fff; }
+@media (prefers-color-scheme: dark) { .btn-small.pc-main { color: #10201B; } }
+.pc-settings { margin: 14px 0; }
+.pc-settings summary { cursor: pointer; color: var(--muted); }
+.pc-settings .switch-sm { margin: 12px 0 4px; }

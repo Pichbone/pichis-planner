@@ -537,5 +537,5 @@
 
   // ---------- Schnittstelle ----------
   PP.planner = { open, suggestFor };
-  PP._planner = { freeSlots, rulePlan, busyOn, candidates, settings };
+  PP._planner = { freeSlots, rulePlan, busyOn, candidates, settings, loadContext, isMine, invoke };
 })();
