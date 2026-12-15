@@ -13,4 +13,5 @@
 Zugangsdaten gehören nie in diese Dateien, sondern in Supabase unter Edge Functions → Secrets.
 „Verify JWT“ ist bei `digest` ausgeschaltet (der Zeitplan hat keinen Login), bei `plan` eingeschaltet.
 
-Noch nicht im Repo: `assist`, `icloud`, `mailin`, `media`, `news`, `push`.
+Stand 15.12.2026 sind alle genutzten Funktionen hier abgelegt. `mailin` unterscheidet sich von Supabase nur in einem Kommentar (neutrales Beispiel für einen Tag).
+`clever-endpoint` ist die unbenutzte Beispielvorlage von Supabase und fehlt hier absichtlich.
