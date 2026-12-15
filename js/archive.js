@@ -1422,13 +1422,15 @@
 
   async function loadMailDocs() {
     let { data, error } = await sb.from("mail_archive").select("id, subject, from_addr, sent_at, attachment_names, doc_kind, doc_suggestion")
-      .eq("doc_state", "offen").order("sent_at", { ascending: false }).limit(200);
+      .eq("doc_state", "offen").order("sent_at", { ascending: false }).limit(500);
     if (error && /doc_suggestion/.test(error.message || "")) {
       ({ data, error } = await sb.from("mail_archive").select("id, subject, from_addr, sent_at, attachment_names, doc_kind")
-        .eq("doc_state", "offen").order("sent_at", { ascending: false }).limit(200));
+        .eq("doc_state", "offen").order("sent_at", { ascending: false }).limit(500));
     }
     // „wahrscheinlich kein Dokument“ (laut KI) nach unten
-    ar.mailDocs = error ? [] : (data || []).sort((a, b) => Number(noDoc(a)) - Number(noDoc(b)));
+    // … und das im Planungs-Check gewählte ganz nach oben
+    const first = m => Number(m.id !== ar.mailFirst);
+    ar.mailDocs = error ? [] : (data || []).sort((a, b) => first(a) - first(b) || Number(noDoc(a)) - Number(noDoc(b)));
     renderMailBar();
     if (!$("#sheet-ar-maildocs").hidden) renderMailDocs();
   }
@@ -1589,6 +1591,14 @@
       if (PP.mailAccess) PP.mailAccess().then(ok => { const b = $("#btn-ar-mails"); if (b) b.hidden = !ok; if (ok) scanMails(); }).catch(() => {});
       const go = PP.takePending && PP.takePending("archive");
       if (go && go.files) { openAdd(go.files); }
+      else if (go && go.mailDocs) {
+        // Aus dem Planungs-Check: gefundene Dokumente zeigen, das gewählte zuerst
+        ar.mailFirst = go.mailId;
+        await loadMailDocs();
+        if (!ar.active) return;
+        renderMailDocs();
+        openSheet("sheet-ar-maildocs");
+      }
       else if (go) {
         if (!ar.docs.some(x => x.id === go.id)) {
           const { data } = await sb.from("archive_docs").select(LIST_FIELDS).eq("id", go.id).maybeSingle();
@@ -1597,7 +1607,7 @@
         openDoc(go.id);
       }
     },
-    leave() { ar.active = false; unsubscribe(); closeSheets(); },
+    leave() { ar.active = false; ar.mailFirst = null; unsubscribe(); closeSheets(); },
     async resume() { if (ar.active) { try { await loadAll(); render(); } catch { /* egal */ } } },
     refreshTile() {
       sb.from("archive_docs").select("id", { count: "exact", head: true }).eq("household_id", hid())

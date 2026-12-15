@@ -3,8 +3,10 @@
 // 1. Aufgeschobenes: Aufgaben, die lange liegen, überfällig sind oder oft
 //    verschoben wurden – die KI schlägt je Aufgabe einen Ausweg vor.
 // 2. Fristen aus dem Archiv: rechtzeitig eine Vorbereitungs-Aufgabe.
+// 3. Dokumente aus dem Mail-Archiv: nach Dringlichkeit, mit einem Satz,
+//    was zu tun ist (nur für Personen mit Zugriff aufs Mail-Archiv).
 // An die KI gehen nur Titel, Daten und freie Minuten je Tag – keine Termine,
-// keine Notizen. Geändert wird erst etwas, wenn du es antippst.
+// keine Notizen. Bei Dokumenten zusätzlich Art und Kurzhinweis (z. B. Betrag). Geändert wird erst etwas, wenn du es antippst.
 // =========================================================
 
 (() => {
@@ -19,11 +21,16 @@
   const DL_DAYS = 90;         // so weit voraus werden Fristen betrachtet
   const OLD_DAYS = 21;        // ohne Datum gilt ab hier als „liegt lange“
   const MAX = 12;
+  const MAX_DOCS = 20;        // so viele bewertet die KI …
+  const SHOW_DOCS = 8;        // … und so viele (die dringendsten) werden gezeigt
+  const PAPER = "Papierkram:";
+  const URGENT = { hoch: "🔴 Dringend", mittel: "🟠 Bald", niedrig: "🟢 Hat Zeit" };
+  const KIND_RANK = { Mahnung: 0, "Kündigung": 1, Bescheid: 1, Rechnung: 2, Vertrag: 2 };
   const WORK_TAG = /dienst|arbeit|beruf|büro|firma|\bAG\b|\bGmbH\b/i;
   const KINDS = { kuendigung: ["📝", "Kündigen bis"], vertragsende: ["📄", "Vertrag endet"], garantie: ["🛡️", "Garantie endet"], ablauf: ["🪪", "Läuft ab"], frist: ["⏰", "Frist"] };
   const ACTIONS = { schedule: "📅 Fest einplanen", step: "👣 Klein anfangen", split: "🧩 Aufteilen", delegate: "🤝 Abgeben", drop: "🗑️ Streichen" };
 
-  const ck = { token: 0, at: 0, tags: [], tasks: [], deadlines: [], cards: new Map(), skipped: 0, summary: "", source: "", note: "", notNeeded: 0 };
+  const ck = { token: 0, at: 0, tags: [], tasks: [], deadlines: [], docs: [], docCount: 0, paper: null, cards: new Map(), skipped: 0, summary: "", source: "", note: "", notNeeded: 0 };
 
   const me = () => state.session.user.id;
   const pad = n => String(n).padStart(2, "0");
@@ -83,12 +90,41 @@
     ck.more = (allowed.length - ck.tasks.length) + (dlOk.length - ck.deadlines.length);
     ck.note = [dls.error ? "Fristen konnten nicht geladen werden." : "", ctx.calendarNote ? "Kalender: " + ctx.calendarNote : ""].filter(Boolean).join(" ");
 
+    await loadDocs(todos.data);
+
     // Freie Zeit je Tag
     const pc = P.settings();
     ck.free = new Map(dates.map(d => [d, P.freeSlots(d, P.busyOn(d, ctx, pc), pc).map(s => [toMin(s.start), toMin(s.end)])]));
     ck.buffer = pc.buffer;
     ck.defaultMinutes = pc.defaultMinutes;
   }
+
+  // Steht am Anfang der Notiz einer Aufgabe – so erkennen wir, dass es für die Mail schon eine gibt
+  const mailRef = m => `Aus der Mail „${String(m.subject || "ohne Betreff").replace(/\s+/g, " ").trim().slice(0, 150)}“ vom ${new Date(m.sent_at).toLocaleDateString("de-DE")}`;
+
+  async function loadDocs(openTodos) {
+    ck.docs = []; ck.docCount = 0; ck.hasPaper = true;
+    try {
+      if (!PP.mailAccess || !(await PP.mailAccess())) return;
+      const [docs, made] = await Promise.all([
+        sb.from("mail_archive").select("id, subject, from_addr, sent_at, doc_kind, doc_suggestion").eq("doc_state", "offen")
+          .order("sent_at", { ascending: false }).limit(500),
+        sb.from("todos").select("notes").eq("household_id", state.household.id).eq("created_by", me()).like("notes", "Aus der Mail „%")
+      ]);
+      if (docs.error) throw docs.error;
+      const known = (made.data || []).map(t => t.notes || "");
+      const open = docs.data.filter(m => !(m.doc_suggestion && m.doc_suggestion.is_document === false));
+      ck.docCount = open.length;
+      ck.docs = open.filter(m => !known.some(n => n.startsWith(mailRef(m))))
+        .sort((a, b) => kindRank(a) - kindRank(b) || String(b.sent_at).localeCompare(String(a.sent_at))).slice(0, MAX_DOCS);
+      ck.hasPaper = openTodos.some(t => t.created_by === me() && t.title.startsWith(PAPER));
+    } catch (err) {
+      console.warn("Mail-Dokumente:", err);
+      ck.note = [ck.note, "Dokumente aus Mails konnten nicht geladen werden."].filter(Boolean).join(" ");
+    }
+  }
+  const kindRank = m => KIND_RANK[m.doc_kind] ?? 3;
+  const docTitle = m => (m.doc_suggestion && m.doc_suggestion.title) || m.subject || "(kein Betreff)";
 
   const freeMinutes = d => (ck.free.get(d) || []).reduce((a, [s, e]) => a + e - s, 0);
 
@@ -124,6 +160,12 @@
     return { needed: true, title: x.kind === "kuendigung" ? `Kündigung prüfen: ${what}` : `Vorbereiten: ${what}`, date: late ? today() : date, minutes: 30, reason: late ? "Die Zeit wird knapp – am besten bald." : `${lead / 7} Wochen Vorlauf.` };
   }
 
+  function ruleDoc(m) {
+    const r = kindRank(m);
+    const what = { Mahnung: "Prüfen, ob noch etwas offen ist, und bei Bedarf bezahlen.", Rechnung: "Prüfen, ob die Rechnung stimmt und bezahlt ist.", Bescheid: "Durchlesen und auf Fristen achten.", "Kündigung": "Durchlesen und auf Fristen achten." }[m.doc_kind];
+    return { urgency: r <= 1 ? "hoch" : r === 2 ? "mittel" : "niedrig", todo: what || "Kurz ansehen und ablegen.", task_title: r <= 2 ? `${m.doc_kind} prüfen: ${docTitle(m)}` : "", date: null, minutes: 15 };
+  }
+
   async function ask() {
     const pc = P.settings();
     if (!pc.ai) return { tasks: [], deadlines: [], summary: "", source: "rules" };
@@ -136,7 +178,12 @@
           id: t.id, title: t.title, minutes: t.duration_minutes || null, due: t.due_date || null, important: !!t.priority,
           days_open: ageOf(t), days_overdue: overdueOf(t), postponed: t.postponed_count || 0, can_delegate: canDelegate && !t.is_private
         })),
-        deadlines: ck.deadlines.map(x => ({ id: x.id, title: x.title, kind: x.kind, due: x.due_date, doc: (x.archive_docs && x.archive_docs.title) || "" }))
+        deadlines: ck.deadlines.map(x => ({ id: x.id, title: x.title, kind: x.kind, due: x.due_date, doc: (x.archive_docs && x.archive_docs.title) || "" })),
+        docs: ck.docs.map(m => {
+          const s = m.doc_suggestion || {};
+          return { id: m.id, title: docTitle(m), kind: m.doc_kind || "", date: s.doc_date || String(m.sent_at || "").slice(0, 10), notes: s.notes || "",
+            deadlines: (s.deadlines || []).map(x => ({ title: x.title, due: x.due_date })) };
+        })
       });
       if (!Array.isArray(r.tasks) || !Array.isArray(r.deadlines)) throw new Error("unerwartete Antwort");
       return { ...r, source: "ai" };
@@ -158,6 +205,20 @@
       if (date < t0) date = t0;
       const spot = ck.free.has(date) ? place(date, minutes, x.due_date) : { date, time: null, minutes };
       ck.cards.set("d:" + x.id, { type: "deadline", row: x, title: s.title || ruleDeadline(x).title, reason: s.reason || "", spot });
+    }
+    const order = ["hoch", "mittel", "niedrig"];
+    const docs = ck.docs.map(m => [m, (r.docs || []).find(y => y.id === m.id) || ruleDoc(m)])
+      .sort((a, b) => order.indexOf(a[1].urgency) - order.indexOf(b[1].urgency)).slice(0, SHOW_DOCS);
+    for (const [m, s] of docs) {
+      const minutes = Math.min(s.minutes || 15, 60);
+      ck.cards.set("m:" + m.id, { type: "doc", row: m, urgency: s.urgency, todo: s.todo, title: s.task_title || "", spot: s.task_title ? place(s.date, minutes) : null });
+    }
+    // Fester Block zum Sichten und Ablegen
+    ck.paper = null;
+    if (ck.docCount >= 3 && !ck.hasPaper) {
+      const n = ck.docCount;
+      ck.paper = { type: "paper", title: `${PAPER} Dokumente aus Mails sichten und ablegen`, count: n, spot: place(addDays(t0, 1), Math.max(15, Math.min(45, Math.ceil(n * 3 / 15) * 15))) };
+      ck.cards.set("p:paper", ck.paper);
     }
     for (const t of ck.tasks) {
       const s = { ...(r.tasks.find(y => y.id === t.id) || ruleTask(t)) };
@@ -185,7 +246,7 @@
     try {
       await load();
       if (token !== ck.token) return;
-      const r = ck.tasks.length || ck.deadlines.length ? await ask() : { tasks: [], deadlines: [], summary: "", source: "" };
+      const r = ck.tasks.length || ck.deadlines.length || ck.docs.length ? await ask() : { tasks: [], deadlines: [], summary: "", source: "" };
       if (token !== ck.token) return;
       buildCards(r);
       ck.summary = r.summary || ""; ck.source = r.source; ck.model = r.model;
@@ -222,6 +283,24 @@
         <div class="pc-idea"><strong>${escapeHtml(c.title)}</strong><span>${escapeHtml(whenText(c.spot))}</span>${c.reason ? `<span class="muted">${escapeHtml(c.reason)}</span>` : ""}</div>
         <div class="btn-row"><button type="button" class="btn btn-primary btn-small pc-main" data-pc-do="${k}">Aufgabe anlegen</button>
           <button type="button" class="link small" data-pc-later="${k}">Nicht nötig</button></div></li>`;
+    }
+    if (c.type === "paper") {
+      return `<li class="pc-card">
+        <div class="pc-title">🗂️ ${escapeHtml(c.title)}</div>
+        <div class="pc-idea"><span>${escapeHtml(whenText(c.spot))}</span><span class="muted">${c.count} Dokumente sind noch offen. Ein fester Termin hilft, den Stapel abzubauen.</span></div>
+        <div class="btn-row"><button type="button" class="btn btn-primary btn-small pc-main" data-pc-do="${k}">Einplanen</button>
+          <button type="button" class="link small" data-pc-file="${k}">Jetzt ablegen</button></div></li>`;
+    }
+    if (c.type === "doc") {
+      const m = c.row;
+      return `<li class="pc-card">
+        <div class="pc-facts">${URGENT[c.urgency]} · ${escapeHtml(m.doc_kind || "Dokument")} · Mail vom ${new Date(m.sent_at).toLocaleDateString("de-DE")}</div>
+        <div class="pc-title">${escapeHtml(docTitle(m))}</div>
+        <div class="pc-idea"><span>${escapeHtml(c.todo)}</span>${c.title ? `<strong>${escapeHtml(c.title)}</strong><span>${escapeHtml(whenText(c.spot))}</span>` : ""}</div>
+        <div class="btn-row">${c.title
+          ? `<button type="button" class="btn btn-primary btn-small pc-main" data-pc-do="${k}">Aufgabe anlegen</button><button type="button" class="link small" data-pc-file="${k}">Ablegen</button>`
+          : `<button type="button" class="btn btn-primary btn-small pc-main" data-pc-file="${k}">Ablegen</button>`}
+          <button type="button" class="link small" data-pc-ignore="${k}">Ignorieren</button></div></li>`;
     }
     const t = c.row;
     let idea = "", main = "";
@@ -263,15 +342,18 @@
       (ck.summary ? `<span class="plan-summary">${escapeHtml(ck.summary)}</span>` : "") +
       (ck.note ? `<span class="plan-note">${escapeHtml(ck.note)}</span>` : "");
     const dl = cards.filter(([, c]) => c.type === "deadline"), ts = cards.filter(([, c]) => c.type === "task");
+    const ds = cards.filter(([, c]) => c.type === "doc"), pp = cards.filter(([, c]) => c.type === "paper");
     const hints = [
       ck.skipped ? `${ck.skipped} private oder abgewählte Einträge nicht geprüft.` : "",
       ck.more ? `${ck.more} weitere kommen beim nächsten Prüfen dran.` : "",
+      ck.docCount > SHOW_DOCS ? `Gezeigt werden die ${SHOW_DOCS} dringendsten von ${ck.docCount} Dokumenten.` : "",
       ck.notNeeded ? `${ck.notNeeded} Frist${ck.notNeeded === 1 ? "" : "en"} ohne nötige Vorbereitung.` : ""
     ].filter(Boolean);
     $("#plancheck-body").innerHTML =
       (dl.length ? `<h3 class="cat-title">Fristen <span class="cat-count">${dl.length}</span></h3><ul class="pc-list">${dl.map(x => cardHtml(...x)).join("")}</ul>` : "") +
+      (ds.length || pp.length ? `<h3 class="cat-title">Dokumente aus Mails <span class="cat-count">${ds.length}</span></h3><ul class="pc-list">${[...pp, ...ds].map(x => cardHtml(...x)).join("")}</ul>` : "") +
       (ts.length ? `<h3 class="cat-title">Aufgeschoben <span class="cat-count">${ts.length}</span></h3><ul class="pc-list">${ts.map(x => cardHtml(...x)).join("")}</ul>` : "") +
-      (cards.length ? "" : `<p class="plan-empty">🎉 Nichts Aufgeschobenes und keine Frist, die Vorbereitung braucht.</p>`) +
+      (cards.length ? "" : `<p class="plan-empty">🎉 Nichts Aufgeschobenes und keine Frist und kein Dokument, um das du dich kümmern musst.</p>`) +
       (hints.length ? `<p class="muted small">${hints.map(escapeHtml).join(" ")}</p>` : "") + settingsHtml();
     $("#btn-plancheck-again").hidden = false;
   }
@@ -288,6 +370,15 @@
 
   async function apply(c, li) {
     const t = c.row;
+    if (c.type === "paper") {
+      await must(sb.from("todos").insert({ household_id: state.household.id, title: c.title, is_private: true, notes: "Zu finden unter Archiv → „Dokumente in deinen Mails“.", ...spotFields(c.spot) }));
+      return `${c.title} – ${whenText(c.spot)}`;
+    }
+    if (c.type === "doc") {
+      // Privat, weil nicht alle im Haushalt das Mail-Archiv sehen dürfen
+      await must(sb.from("todos").insert({ household_id: state.household.id, title: c.title.slice(0, 300), is_private: true, notes: `${mailRef(t)}\n${c.todo}`, ...spotFields(c.spot) }));
+      return `${c.title} – ${whenText(c.spot)}`;
+    }
     if (c.type === "deadline") {
       const doc = t.archive_docs || {};
       const row = await must(sb.from("todos").insert({ household_id: state.household.id, title: c.title.slice(0, 300), is_private: !!doc.is_private,
@@ -316,6 +407,10 @@
     await updTodo(t.id, { is_done: true });
     return `${t.title} – gestrichen (liegt unter „Erledigt“)`;
   }
+  async function ignore(c) {
+    await must(sb.from("mail_archive").update({ doc_state: "ignoriert" }).eq("id", c.row.id));
+    return `${docTitle(c.row)} – wird nicht mehr vorgeschlagen`;
+  }
   async function later(c) {
     if (c.type === "deadline") { await must(sb.from("archive_deadlines").update({ check_snoozed_until: addDays(c.row.due_date, 1) }).eq("id", c.row.id)); return `${c.row.title} – keine Aufgabe nötig`; }
     await updTodo(c.row.id, { check_snoozed_until: addDays(today(), 14) });
@@ -335,14 +430,15 @@
       b.setAttribute("aria-pressed", String(!c.off.has(d.pcTag)));
       return;
     }
-    const key = d.pcDo || d.pcLater || d.pcDrop || d.pcEdit;
+    const key = d.pcDo || d.pcLater || d.pcDrop || d.pcEdit || d.pcFile || d.pcIgnore;
     const c = key && ck.cards.get(key);
     if (!c) return;
     if (d.pcEdit) { ck.at = 0; PP._todos.edit(c.row.id); return; }
+    if (d.pcFile) { ck.at = 0; PP.openLater("archive", { mailDocs: true, mailId: c.row ? c.row.id : "" }, "#/archiv"); return; }
     const li = b.closest("li");
     li.querySelectorAll("button").forEach(x => { x.disabled = true; });
     try {
-      c.done = d.pcDo ? await apply(c, li) : d.pcDrop ? await drop(c.row) : await later(c);
+      c.done = d.pcDo ? await apply(c, li) : d.pcDrop ? await drop(c.row) : d.pcIgnore ? await ignore(c) : await later(c);
       li.outerHTML = cardHtml(key, c);
       PP._todos.reload();
       if (PP.calendarRefreshExtras) PP.calendarRefreshExtras();
@@ -360,7 +456,7 @@
 
   PP.modules.plancheck = {
     enter() {}, leave() {}, resume() {}, refreshTile() {},
-    reset() { ck.token++; ck.at = 0; ck.tasks = []; ck.deadlines = []; ck.tags = []; ck.cards = new Map(); }
+    reset() { ck.token++; ck.at = 0; ck.tasks = []; ck.deadlines = []; ck.docs = []; ck.tags = []; ck.cards = new Map(); }
   };
   PP.plancheck = { open };
 })();
