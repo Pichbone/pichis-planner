@@ -10,7 +10,8 @@
 
   const REPEAT_LABEL = { none: "", daily: "täglich", weekdays: "werktags (Mo–Fr)", weekly: "wöchentlich", monthly: "monatlich", yearly: "jährlich" };
   // Feste Kategorien (Spalte todos.category), „sonstiges“ ist der Standard
-  const CATEGORIES = { telefonat: ["📞", "Telefonat"], post: ["✉️", "Brief/eMail"], finanzen: ["💶", "Finanzen"], kfz: ["🚗", "KFZ/eBike"], sonstiges: ["📌", "Sonstiges"] };
+  const CATEGORIES = { telefonat: ["📞", "Telefonat"], post: ["✉️", "Brief/eMail"], finanzen: ["💶", "Finanzen"], kfz: ["🚗", "KFZ/eBike"],
+    gesundheit: ["🩺", "Gesundheit"], shopping: ["🛒", "Shopping"], internet: ["🌐", "Internet"], sonstiges: ["📌", "Sonstiges"] };
   const WEEKDAYS = ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"];
   const WEEKDAY_SHORT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 
