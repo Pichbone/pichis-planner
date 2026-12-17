@@ -365,7 +365,7 @@
 
   function childTodo(t, title, extra) {
     return { household_id: state.household.id, title: String(title).slice(0, 300), notes: `Gehört zu: ${t.title}`, is_private: !!t.is_private,
-      assigned_to: t.assigned_to || null, tag_ids: t.tag_ids || [], priority: t.priority || 0, ...extra };
+      assigned_to: t.assigned_to || null, tag_ids: t.tag_ids || [], priority: t.priority || 0, ...(t.category ? { category: t.category } : {}), ...extra };
   }
 
   async function apply(c, li) {

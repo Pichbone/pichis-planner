@@ -9,6 +9,8 @@
   const { sb, state, $, toast, escapeHtml, translateError, storageGet, storageSet, memberName, openSheet, closeSheets } = PP;
 
   const REPEAT_LABEL = { none: "", daily: "täglich", weekdays: "werktags (Mo–Fr)", weekly: "wöchentlich", monthly: "monatlich", yearly: "jährlich" };
+  // Feste Kategorien (Spalte todos.category), „sonstiges“ ist der Standard
+  const CATEGORIES = { telefonat: ["📞", "Telefonat"], post: ["✉️", "Brief/eMail"], finanzen: ["💶", "Finanzen"], kfz: ["🚗", "KFZ/eBike"], sonstiges: ["📌", "Sonstiges"] };
   const WEEKDAYS = ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"];
   const WEEKDAY_SHORT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 
@@ -361,6 +363,7 @@
     } else if (item.duration_minutes) {
       meta.push("⏱ " + durationText(item.duration_minutes));
     }
+    if (item.category && item.category !== "sonstiges" && CATEGORIES[item.category]) meta.push(CATEGORIES[item.category].join(" "));
     const nFiles = filesOf(item.id).length;
     if (nFiles) meta.push(`📎 ${nFiles}`);
     if (item.repeat !== "none") meta.push("🔁 " + escapeHtml(repeatText(item)));
@@ -467,6 +470,7 @@
     const me = state.session.user.id;
     f.title.value = item.title || "";
     f.notes.value = item.notes || "";
+    f.category.value = CATEGORIES[item.category] ? item.category : "sonstiges";
     f.due_date.value = item.due_date || "";
     f.due_time.value = item.due_time ? String(item.due_time).slice(0, 5) : "";
     setDurationSelect(item.duration_minutes);
@@ -493,6 +497,10 @@
     openSheet("sheet-todo");
     if (isNew) setTimeout(() => { f.title.focus(); f.title.setSelectionRange(f.title.value.length, f.title.value.length); }, 80);
   }
+
+  $("#form-todo").category.innerHTML = Object.entries(CATEGORIES)
+    .map(([key, [icon, label]]) => `<option value="${key}">${icon} ${label}</option>`).join("");
+  $("#form-todo").category.value = "sonstiges";
 
   // Kontakte an der Aufgabe (task_contacts)
   const ptTodo = PP.participants.mount({ box: $("#todo-contacts"), kind: "task" });
@@ -613,6 +621,8 @@
       const tagIds = [...td.draftTags].filter(id => td.tags.some(t => t.id === id));
       const before0 = td.items.find(x => x.id === td.editingId);
       if (tagIds.length || (before0 && before0.tag_ids && before0.tag_ids.length)) payload.tag_ids = tagIds;
+      // Kategorie nur senden, wenn genutzt – läuft so auch vor dem SQL-Schritt
+      if (f.category.value !== "sonstiges" || (prev && prev.category && prev.category !== "sonstiges")) payload.category = f.category.value;
       if (!f.is_private.disabled) payload.is_private = f.is_private.checked;
       if (payload.repeat !== "none" && !payload.due_date) payload.due_date = isoDate(startOfToday());
       if (payload.due_time && !payload.due_date) payload.due_date = isoDate(startOfToday());
