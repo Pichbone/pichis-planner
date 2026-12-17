@@ -1123,6 +1123,7 @@ input[type="date"], input[type="time"] {
 .mi-card .muted { margin: 0; }
 .mi-address { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: var(--bg); border-radius: 12px; padding: 10px 12px; }
 .mi-addr { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; font-size: 1rem; overflow-wrap: anywhere; }
+.mi-card .switch { display: flex; flex-direction: row; align-items: center; gap: 12px; }
 .mi-senders { list-style: none; margin: 0; padding: 0; }
 .mi-senders li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--line); }
 .mi-sender { overflow-wrap: anywhere; min-width: 0; }
