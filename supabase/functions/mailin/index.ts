@@ -5,6 +5,8 @@
 //
 // Prüft alle 5 Minuten (Zeitplan) das eigene Postfach per IMAP:
 //   - Absender muss die Registrierungs-Adresse eines Familienmitglieds sein
+//     oder eine weitere eigene Adresse aus der Liste (Tabelle mail_senders)
+//   - auf Wunsch kurze Feedback-Mail an genau diese Adresse (profiles.mail_feedback)
 //   - Betreff = Aufgabe (mit Schnelleingabe: morgen, 15 Uhr, #Tag, @Name, !)
 //   - Text = Notiz der Aufgabe, Anhänge = Anlagen
 //   - "Einkauf: …" bzw. Adresse mit "+einkauf" → Einkaufsliste
@@ -514,6 +516,8 @@ function parseMail(raw: Uint8Array): ParsedMail {
     date: (h.get("date") || [""])[0],
     text,
     attachments: out.attachments,
+    messageId: ((h.get("message-id") || [""])[0].match(/<[^<>\s]{3,250}>/) || [""])[0],
+    auto: isAutomatic(h),
   };
 }
 
@@ -833,6 +837,10 @@ async function loadUsers(admin) {
     for (const u of data.users || []) if (u.email) map.set(u.email.toLowerCase(), u.id);
     if (!data.users || data.users.length < 1000) break;
   }
+  // Weitere eigene Adressen – eine Registrierungs-Adresse hat immer Vorrang
+  const { data: extra, error: exErr } = await admin.from("mail_senders").select("address, user_id");
+  if (exErr) console.warn("Absender-Liste:", exErr.message);
+  for (const x of extra || []) if (!map.has(x.address)) map.set(x.address, x.user_id);
   return map;
 }
 
@@ -932,7 +940,23 @@ async function makeTodo(admin, ctx, mail, subject) {
     extras.push(`fällig ${+dd}.${+mm}.${todo.due_time ? " " + String(todo.due_time).slice(0, 5) : ""}`);
   }
   if (saved) extras.push(`📎 ${saved}`);
-  return { id: todo.id, title: todo.title, assigned: todo.assigned_to, private: todo.is_private, summary: extras.join(" · ") };
+
+  const who = todo.assigned_to === userId ? "du" : (members.find((m) => m.id === todo.assigned_to) || {}).name || "?";
+  const lost = mail.attachments.length - saved;
+  const tagNames = tagIds.map((id) => (tagList.find((t) => t.id === id) || {}).name).filter(Boolean);
+  const lines = [
+    `✅ ${todo.title}`, "",
+    `Fällig: ${todo.due_date ? dateText(todo.due_date) + (todo.due_time ? `, ${String(todo.due_time).slice(0, 5)} Uhr` : "") : "kein Datum erkannt"}`,
+    `Zuständig: ${who}`,
+    todo.duration_minutes ? `Dauer: ${todo.duration_minutes} Min.` : "",
+    REPEAT_TEXT[todo.repeat] ? `Wiederholung: ${todo.repeat_interval > 1 ? `alle ${todo.repeat_interval} ${{ daily: "Tage", weekly: "Wochen", monthly: "Monate", yearly: "Jahre" }[todo.repeat] || "Mal"}` : REPEAT_TEXT[todo.repeat]}` : "",
+    todo.priority ? "Als wichtig markiert" : "",
+    todo.is_private ? "Privat" : "",
+    tagNames.length ? `Tags: ${tagNames.join(", ")}` : "",
+    saved ? `Anlagen: ${saved}` : "",
+    lost > 0 ? `⚠️ ${lost} Anlage${lost === 1 ? "" : "n"} nicht übernommen (zu groß, zu viele oder Fehler beim Speichern)` : "",
+  ].filter((l, i) => l || i === 1);
+  return { feedback: { subject: `✅ Aufgabe angelegt: ${todo.title}`, lines }, id: todo.id, title: todo.title, assigned: todo.assigned_to, private: todo.is_private, summary: extras.join(" · ") };
 }
 
 // ---------- Einkauf ----------
@@ -963,20 +987,27 @@ async function makeShopping(admin, ctx, mail, detected) {
   const { data: existing } = await admin.from("shopping_items").select("id, name, is_done").eq("list_id", list.id);
 
   let added = 0, reopened = 0;
+  const onList = [], already = [];
   for (const e of entries) {
     const ex = (existing || []).find((x) => x.name.toLowerCase() === e.name.toLowerCase());
-    if (ex && !ex.is_done) continue;
+    if (ex && !ex.is_done) { already.push(e.name); continue; }
     if (ex && ex.is_done) {
       await admin.from("shopping_items").update({ is_done: false, quantity: e.quantity }).eq("id", ex.id);
       reopened++;
+      onList.push(e);
       continue;
     }
     const { error } = await admin.from("shopping_items").insert({
       list_id: list.id, household_id: hid, name: e.name, quantity: e.quantity, category: guessCategory(e.name), created_by: userId,
     });
-    if (!error) added++;
+    if (!error) { added++; onList.push(e); }
   }
-  return { id: null, title: `${added + reopened} Artikel auf „${list.name}“`, summary: entries.map((e) => e.name).slice(0, 8).join(", ") };
+  const lines = [
+    `🛒 Liste „${list.name}“`, "",
+    ...onList.map((e) => `• ${e.quantity ? e.quantity + " " : ""}${e.name}`),
+    ...(already.length ? [...(onList.length ? [""] : []), `Stand schon drauf: ${already.join(", ")}`] : []),
+  ];
+  return { feedback: { subject: `🛒 ${added + reopened} Artikel auf „${list.name}“`, lines }, id: null, title: `${added + reopened} Artikel auf „${list.name}“`, summary: entries.map((e) => e.name).slice(0, 8).join(", ") };
 }
 
 // ---------- Notiz ----------
@@ -991,7 +1022,167 @@ async function makeNote(admin, ctx, mail, subject) {
     ...(mail.due ? { note_date: mail.due.date, note_time: mail.due.time } : {}),
   }).select("id, title").single();
   if (error) throw error;
-  return { id: data.id, title: data.title, summary: "" };
+  const lines = [`📝 ${data.title}`, ...(mail.attachments.length ? ["", "⚠️ Anhänge wurden nicht übernommen, Notizen haben keine Anlagen."] : [])];
+  return { feedback: { subject: `📝 Notiz angelegt: ${data.title}`, lines }, id: data.id, title: data.title, summary: "" };
+}
+
+// ---------------------------------------------------------------------
+// Feedback-Mail: kurze Antwort, was aus einer Mail geworden ist
+// (Mailversand wie in der Funktion "digest": SMTP über TLS, Port 465)
+// Secrets: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, optional DIGEST_FROM
+// ---------------------------------------------------------------------
+
+function b64Utf8(s: string) {
+  const bytes = new TextEncoder().encode(s);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+function wrap76(b64: string) {
+  return b64.replace(/.{1,76}/g, "$&\r\n");
+}
+
+function encodeHeaderWord(s: string) {
+  // deno-lint-ignore no-control-regex
+  if (/^[\x20-\x7e]*$/.test(s)) return s;
+  const parts: string[] = [];
+  let chunk = "";
+  for (const ch of s) {
+    if (new TextEncoder().encode(chunk + ch).length > 40) { parts.push(chunk); chunk = ""; }
+    chunk += ch;
+  }
+  if (chunk) parts.push(chunk);
+  return parts.map((p) => `=?UTF-8?B?${b64Utf8(p)}?=`).join(" ");
+}
+
+function parseAddress(raw: string) {
+  const m = raw.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
+  if (m) return { name: m[1].replace(/^"|"$/g, ""), email: m[2].trim() };
+  return { name: "", email: raw.trim() };
+}
+
+async function smtpSend(host: string, port: number, user: string, pass: string,
+                        from: string, to: string, message: string) {
+  const conn = await Deno.connectTls({ hostname: host, port });
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  let buf = "";
+
+  const write = async (s: string) => {
+    let data = enc.encode(s);
+    while (data.length) {
+      const n = await conn.write(data);
+      data = data.subarray(n);
+    }
+  };
+
+  const readReply = async () => {
+    const chunk = new Uint8Array(4096);
+    const deadline = Date.now() + 30000;
+    while (true) {
+      const lines = buf.split("\r\n");
+      for (let i = 0; i < lines.length - 1; i++) {
+        if (/^\d{3} /.test(lines[i])) {
+          const text = lines.slice(0, i + 1).join("\n");
+          buf = lines.slice(i + 1).join("\r\n");
+          return { code: parseInt(lines[i].slice(0, 3), 10), text };
+        }
+      }
+      if (Date.now() > deadline) throw new Error("Mailserver antwortet nicht.");
+      const n = await conn.read(chunk);
+      if (n === null) throw new Error("Verbindung zum Mailserver wurde getrennt.");
+      buf += dec.decode(chunk.subarray(0, n));
+    }
+  };
+
+  const cmd = async (line: string, expect: number[], hide = false) => {
+    await write(line + "\r\n");
+    const r = await readReply();
+    if (!expect.includes(r.code)) {
+      throw new Error(`${hide ? "Anmeldung" : line.split(" ")[0]}: ${r.text}`);
+    }
+    return r;
+  };
+
+  try {
+    const hello = await readReply();
+    if (hello.code !== 220) throw new Error("Mailserver: " + hello.text);
+
+    const ehlo = await cmd("EHLO pichis-planner", [250]);
+    if (/AUTH[ =][^\n]*PLAIN/i.test(ehlo.text)) {
+      await cmd("AUTH PLAIN " + b64Utf8(`\u0000${user}\u0000${pass}`), [235], true);
+    } else {
+      await cmd("AUTH LOGIN", [334]);
+      await cmd(b64Utf8(user), [334], true);
+      await cmd(b64Utf8(pass), [235], true);
+    }
+
+    await cmd(`MAIL FROM:<${parseAddress(from).email}>`, [250]);
+    await cmd(`RCPT TO:<${to}>`, [250, 251]);
+    await cmd("DATA", [354]);
+    await write(message + "\r\n.\r\n");
+    const done = await readReply();
+    if (done.code !== 250) throw new Error("DATA: " + done.text);
+    try { await cmd("QUIT", [221]); } catch { /* egal */ }
+  } finally {
+    try { conn.close(); } catch { /* bereits zu */ }
+  }
+}
+
+// Links weglassen: Stratos Spamfilter lehnt Mails mit bestimmten Adressen ab
+const LINK_TEXT_RE = /(?:https?|webcals?):\/\/[^\s<>"]+|\bwww\.[^\s<>"]+|(?:[\w.+-]+@)?\b(?:[a-z0-9-]+\.)+(?:de|com|net|org|eu|app|io|info|tv|me|shop|online|at|ch)\b(?:\/[^\s<>"]*)?/gi;
+function stripLinksText(s: string) {
+  return s.replace(LINK_TEXT_RE, "[Link entfernt]");
+}
+
+// Automatische Mails (Abwesenheit, Newsletter, Unzustellbar) nie beantworten
+function isAutomatic(h) {
+  const v = (n) => (h.get(n) || [""])[0].toLowerCase();
+  return (v("auto-submitted") && v("auto-submitted") !== "no") || /bulk|junk|list|auto_reply/.test(v("precedence")) ||
+    h.has("list-id") || h.has("x-autoreply") || /^<>$/.test(v("return-path"));
+}
+
+// Geht nur an die Absender-Adresse, die vorher als eigene erkannt wurde
+async function sendFeedback(admin, userId, mail, subject, lines) {
+  try {
+    if (mail.auto) return;
+    const { data: prof } = await admin.from("profiles").select("mail_feedback").eq("id", userId).maybeSingle();
+    if (!prof || !prof.mail_feedback) return;
+    const host = Deno.env.get("SMTP_HOST"), user = Deno.env.get("SMTP_USER"), pass = Deno.env.get("SMTP_PASS");
+    const port = Number(Deno.env.get("SMTP_PORT") || "465");
+    if (!host || !user || !pass) { console.warn("Feedback-Mail: SMTP-Secrets fehlen."); return; }
+    const from = Deno.env.get("DIGEST_FROM") || user;
+    const f = parseAddress(from);
+    // Nie an das eigene Postfach antworten, sonst schreibt sich die App selbst
+    const own = [f.email, user, Deno.env.get("IMAP_USER") || "", Deno.env.get("MAILIN_ADDRESS") || ""].map((a) => a.trim().toLowerCase());
+    if (own.includes(mail.from)) return;
+    const body = stripLinksText(lines.join("\n")) + "\n\n--\nAutomatische Antwort von Pichis Planner. Abschalten: in der App unter „Eingang“.";
+    const message = [
+      `From: ${encodeHeaderWord(f.name || "Pichis Planner")} <${f.email}>`,
+      `To: <${mail.from}>`,
+      `Subject: ${encodeHeaderWord(stripLinksText(subject).slice(0, 160))}`,
+      `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
+      `Message-ID: <${crypto.randomUUID()}@${f.email.split("@")[1]}>`,
+      ...(mail.messageId ? [`In-Reply-To: ${mail.messageId}`, `References: ${mail.messageId}`] : []),
+      "Auto-Submitted: auto-replied",
+      "X-Auto-Response-Suppress: All",
+      "MIME-Version: 1.0",
+      "Content-Type: text/plain; charset=utf-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      wrap76(b64Utf8(body)),
+    ].join("\r\n");
+    await smtpSend(host.trim(), port, user.trim(), pass, from, mail.from, message);
+  } catch (err) {
+    console.error("Feedback-Mail:", err);      // die Aufgabe ist trotzdem angelegt
+  }
+}
+
+const REPEAT_TEXT = { daily: "täglich", weekdays: "werktags", weekly: "wöchentlich", monthly: "monatlich", yearly: "jährlich" };
+function dateText(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}., ${d}.${m}.${y}`;
 }
 
 // ---------- Push ----------
@@ -1027,7 +1218,16 @@ async function processOne(admin, users, inbox, raw) {
   const detected = detectKind(mail, inbox);
   const subject = cleanSubject(detected.rest !== undefined ? detected.rest : mail.subject);
   if (detected.kind === "shopping" && detected.rest !== undefined) detected.rest = cleanSubject(detected.rest);
-  return createItem(admin, { hid, userId }, mail, detected, subject, "mail");
+  try {
+    const r = await createItem(admin, { hid, userId }, mail, detected, subject, "mail");
+    return { ...r, reply: () => sendFeedback(admin, userId, mail, r.feedback.subject, r.feedback.lines) };
+  } catch (err) {
+    // Mit dem Inhalt ist nichts anzufangen: nicht endlos neu versuchen, sondern Bescheid geben
+    if (!(err instanceof UserError)) throw err;
+    return { status: "rejected", reason: err.message, reply: () => sendFeedback(admin, userId, mail,
+      `⚠️ Nicht angelegt: ${trimText(mail.subject, 120) || "Mail ohne Betreff"}`,
+      [`Aus deiner Mail konnte nichts angelegt werden.`, "", `Grund: ${err.message}`, `Die Mail liegt im Postfach-Ordner „${FOLDER_REJECTED}“.`]) };
+  }
 }
 
 // Anlegen + Protokoll + Mitteilungen – gemeinsam für Mail und Siri
@@ -1054,7 +1254,7 @@ async function createItem(admin, ctx, mail, detected, subject, source) {
     const { data: me } = await admin.from("profiles").select("display_name").eq("id", userId).maybeSingle();
     await notify(admin, [res.assigned], { title: `✅ Neue Aufgabe von ${(me && me.display_name) || "jemandem"}`, body: trimText(res.title, 180), url: "/#/aufgaben", tag: "task-" + res.id });
   }
-  return { status: "done", kind: detected.kind, title: res.title };
+  return { status: "done", kind: detected.kind, title: res.title, feedback: res.feedback };
 }
 
 async function runMailbox(admin) {
@@ -1090,7 +1290,7 @@ async function runMailbox(admin) {
           continue;
         }
         const raw = await im.fetchRaw(uid);
-        const r = await processOne(admin, users, inbox, raw);
+        const { reply, feedback: _f, ...r } = await processOne(admin, users, inbox, raw);
         if (r.status === "rejected") {
           await im.moveTo(uid, rejected);
           result.rejected++;
@@ -1099,6 +1299,7 @@ async function runMailbox(admin) {
           result.done++;
         }
         result.details.push({ uid, ...r });
+        if (reply) await reply();               // erst nach dem Verschieben, damit nichts doppelt kommt
       } catch (err) {
         // Bei Fehlern bleibt die Mail im Posteingang und wird beim nächsten Lauf erneut versucht
         result.failed++;
@@ -1217,7 +1418,7 @@ async function importReminder(admin, userId, body) {
   if (detected.kind === "shopping" && detected.rest !== undefined) detected.rest = cleanSubject(detected.rest);
 
   const item = { subject: title, text: notes, attachments: [], recipients: [], due: parseShortcutDate(body.due || body.faellig || body.fällig) };
-  const r = await createItem(admin, { hid, userId }, item, detected, subject, "siri");
+  const { feedback: _f, ...r } = await createItem(admin, { hid, userId }, item, detected, subject, "siri");
   return { ok: true, ...r };
 }
 

@@ -8,7 +8,7 @@
   const PP = window.PP;
   const { sb, state, $, toast, escapeHtml, translateError } = PP;
 
-  const mi = { active: false, address: "", configured: null, log: [], token: null, freshToken: "" };
+  const mi = { active: false, address: "", configured: null, log: [], token: null, freshToken: "", senders: [], feedback: false, ready: false };
   const KIND = { todo: ["✅", "Aufgabe", "#/aufgaben"], shopping: ["🛒", "Einkauf", "#/einkauf"], note: ["📝", "Notiz", "#/notizen"] };
 
   async function call(action) {
@@ -57,7 +57,60 @@
         }).join("")
       : `<li class="muted small">Noch nichts per Mail oder Siri angekommen.</li>`;
 
+    renderSenders();
     renderSiri();
+  }
+
+  // ---------- Erlaubte Absender und Feedback-Mail ----------
+  function renderSenders() {
+    const own = (state.session.user.email || "").toLowerCase();
+    $("#mi-senders").innerHTML = `<li><span class="mi-sender">${escapeHtml(own)}</span><span class="muted small">Anmeldung</span></li>` +
+      mi.senders.map(s => `<li><span class="mi-sender">${escapeHtml(s.address)}</span><button type="button" class="icon-btn small" data-del-sender="${escapeHtml(s.id)}" aria-label="${escapeHtml(s.address)} entfernen">✕</button></li>`).join("");
+    $("#mi-feedback").checked = mi.feedback;
+    $("#mi-feedback").disabled = !mi.ready;
+  }
+
+  function senderError(err) {
+    const m = err.message || "";
+    if (/mail_senders|mail_feedback/.test(m) && /does not exist|schema cache|could not find/i.test(m)) return "Bitte zuerst das SQL „mail-absender“ in Supabase ausführen.";
+    if (/duplicate|unique/i.test(m)) return "Diese Adresse ist schon eingetragen.";
+    if (/row-level security/i.test(m)) return "Für dein Konto können keine Absender eingetragen werden.";
+    if (/check constraint/i.test(m)) return "Das ist keine gültige E-Mail-Adresse.";
+    return translateError(err);
+  }
+
+  $("#form-mi-sender").addEventListener("submit", async e => {
+    e.preventDefault();
+    const f = e.target, btn = f.querySelector("button");
+    const address = f.address.value.trim().toLowerCase();
+    if (address === (state.session.user.email || "").toLowerCase()) { toast("Mit dieser Adresse bist du schon angemeldet."); f.reset(); return; }
+    if (address === mi.address.toLowerCase()) { toast("Das ist die Adresse der App selbst.", true); return; }
+    btn.disabled = true;
+    try {
+      const { data, error } = await sb.from("mail_senders").insert({ address }).select("id, address").single();
+      if (error) throw error;
+      mi.senders.push(data);
+      f.reset();
+      renderSenders();
+      toast("Adresse hinzugefügt.");
+    } catch (err) { toast(senderError(err), true); } finally { btn.disabled = false; }
+  });
+
+  $("#mi-feedback").addEventListener("change", async e => {
+    const on = e.target.checked;
+    e.target.disabled = true;
+    const { error } = await sb.from("profiles").update({ mail_feedback: on }).eq("id", state.session.user.id);
+    if (error) toast(senderError(error), true); else { mi.feedback = on; toast(on ? "Feedback-Mail eingeschaltet." : "Feedback-Mail ausgeschaltet."); }
+    renderSenders();
+  });
+
+  async function removeSender(id) {
+    const s = mi.senders.find(x => x.id === id);
+    if (!s || !confirm(`„${s.address}“ entfernen? Mails von dort werden dann abgelehnt.`)) return;
+    const { error } = await sb.from("mail_senders").delete().eq("id", id);
+    if (error) throw error;
+    mi.senders = mi.senders.filter(x => x.id !== id);
+    renderSenders();
   }
 
   // ---------- Siri & Erinnerungen ----------
@@ -119,11 +172,16 @@
   }
 
   async function load() {
-    const [info, log] = await Promise.all([
+    const [info, log, snd, prof] = await Promise.all([
       call("info").catch(err => ({ error: err.message })),
       sb.from("mail_log").select("*")
-        .eq("user_id", state.session.user.id).order("created_at", { ascending: false }).limit(20)
+        .eq("user_id", state.session.user.id).order("created_at", { ascending: false }).limit(20),
+      sb.from("mail_senders").select("id, address").eq("user_id", state.session.user.id).order("created_at"),
+      sb.from("profiles").select("mail_feedback").eq("id", state.session.user.id).maybeSingle()
     ]);
+    mi.senders = snd.error ? [] : snd.data;
+    mi.ready = !prof.error;
+    mi.feedback = !!(prof.data && prof.data.mail_feedback);
     mi.address = info.address || "";
     mi.configured = info.error ? false : !!info.configured;
     mi.log = log.error ? [] : log.data;
@@ -138,6 +196,10 @@
     if (!t) return;
     if (t.dataset.copy) {
       try { await navigator.clipboard.writeText(t.dataset.copy); toast("Adresse kopiert."); } catch { /* egal */ }
+      return;
+    }
+    if (t.dataset.delSender) {
+      try { await removeSender(t.dataset.delSender); } catch (err) { toast(senderError(err), true); }
       return;
     }
     if (t.id === "btn-siri-token") {
@@ -186,6 +248,6 @@
     leave() { mi.active = false; mi.freshToken = ""; },
     async resume() { if (mi.active) load(); else refreshTile(); },
     refreshTile,
-    reset() { mi.active = false; mi.log = []; mi.address = ""; }
+    reset() { mi.active = false; mi.log = []; mi.address = ""; mi.senders = []; mi.feedback = false; mi.ready = false; }
   };
 })();

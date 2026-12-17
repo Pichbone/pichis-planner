@@ -367,8 +367,20 @@
       <div class="card mi-card">
         <span class="field-label">Schick eine Mail an</span>
         <div class="mi-address" id="mi-address"></div>
-        <p class="muted small">Nur Mails von der Adresse, mit der du dich bei Pichis Planner angemeldet hast, werden angenommen. Verarbeitet wird alle 5 Minuten.</p>
+        <p class="muted small">Angenommen werden nur Mails von deinen eigenen Adressen (siehe unten). Verarbeitet wird alle 5 Minuten.</p>
         <button class="btn btn-secondary" id="btn-mi-run">↻ Jetzt abrufen</button>
+      </div>
+
+      <h2 class="section-title">Erlaubte Absender</h2>
+      <div class="card mi-card">
+        <ul class="mi-senders" id="mi-senders"></ul>
+        <form id="form-mi-sender" class="mi-sender-form">
+          <input type="email" name="address" required maxlength="254" placeholder="Weitere eigene Adresse" aria-label="Weitere eigene E-Mail-Adresse" autocomplete="off" autocapitalize="none">
+          <button type="submit" class="btn btn-secondary btn-small">Hinzufügen</button>
+        </form>
+        <p class="muted small">Trag hier nur Adressen ein, die dir selbst gehören. Aufgaben von dort landen bei dir.</p>
+        <label class="switch"><input type="checkbox" id="mi-feedback"><span>✉️ Feedback-Mail: kurz antworten, was angelegt wurde</span></label>
+        <p class="muted small">Die Antwort geht an die Adresse, von der du geschrieben hast.</p>
       </div>
 
       <h2 class="section-title">So geht's</h2>
