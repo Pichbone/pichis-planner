@@ -20,6 +20,7 @@
     filter: storageGet("pp_todo_filter") || "all",
     tags: [],
     tagFilter: storageGet("pp_todo_tag") || "",
+    catFilter: storageGet("pp_todo_cat") || "",
     draftTags: new Set(),
     channel: null,
     showDone: false,
@@ -174,6 +175,7 @@
     const tg = await sb.from("event_tags").select("id, name, color").eq("household_id", state.household.id).order("name");
     if (!tg.error) td.tags = tg.data;
     if (td.tagFilter && !td.tags.some(t => t.id === td.tagFilter)) td.tagFilter = "";
+    if (!CATEGORIES[td.catFilter]) td.catFilter = "";
     await loadFiles();
   }
 
@@ -236,6 +238,7 @@
     }
     delete p.new_tags;
     if (td.tagFilter && !p.tag_ids.includes(td.tagFilter)) p.tag_ids.push(td.tagFilter);
+    if (td.catFilter && td.catFilter !== "sonstiges") p.category = td.catFilter;   // wie beim Tag-Filter
     if (!p.tag_ids.length) delete p.tag_ids;   // funktioniert auch vor Schritt 12
 
     // Im Filter "Privat" neue Aufgaben automatisch privat anlegen
@@ -298,13 +301,28 @@
   }
 
   // ---------- Darstellung ----------
-  function visible() {
+  function visible(ignoreCategory = false) {
     const me = state.session.user.id;
     let list = td.items;
     if (td.filter === "mine") list = list.filter(x => x.assigned_to === me || (x.is_private && x.created_by === me));
     if (td.filter === "private") list = list.filter(x => x.is_private);
     if (td.tagFilter) list = list.filter(x => (x.tag_ids || []).includes(td.tagFilter));
+    if (!ignoreCategory && td.catFilter) list = list.filter(x => catOf(x) === td.catFilter);
     return list;
+  }
+
+  const catOf = x => (CATEGORIES[x.category] ? x.category : "sonstiges");
+
+  // Kategorien-Leiste mit Anzahl offener Aufgaben; erscheint, sobald Kategorien genutzt werden
+  function renderCategories() {
+    const open = visible(true).filter(x => !x.is_done);
+    const count = key => open.filter(x => catOf(x) === key).length;
+    const inUse = td.catFilter || td.items.some(x => catOf(x) !== "sonstiges");
+    $("#todo-cats").innerHTML = inUse
+      ? `<button class="chip${td.catFilter ? "" : " active"}" data-todo-cat="">Alle Kategorien</button>` +
+        Object.entries(CATEGORIES).filter(([key]) => count(key) || key === td.catFilter)
+          .map(([key, [icon, label]]) => `<button class="chip${td.catFilter === key ? " active" : ""}" data-todo-cat="${key}">${icon} ${label} (${count(key)})</button>`).join("")
+      : "";
   }
 
   function tagChip(tag) {
@@ -406,6 +424,7 @@
         shown.map(t => `<button class="chip chip-tag${td.tagFilter === t.id ? " active" : ""}" data-todo-tag="${t.id}" style="--tag:${escapeHtml(t.color)}"><span class="dot"></span>${escapeHtml(t.name)}</button>`).join("")
       : "";
 
+    renderCategories();
     const items = visible();
     const open = items.filter(x => !x.is_done).sort(sortOpen);
     const done = items.filter(x => x.is_done)
@@ -415,7 +434,7 @@
     if (!open.length) {
       html = `<div class="empty">
         <div class="empty-icon">${done.length ? "🎉" : "📝"}</div>
-        <p><strong>${done.length ? "Alles erledigt!" : "Noch keine Aufgaben."}</strong></p>
+        <p><strong>${done.length ? "Alles erledigt!" : td.catFilter ? `Keine Aufgaben in „${CATEGORIES[td.catFilter][1]}“.` : "Noch keine Aufgaben."}</strong></p>
         <p class="muted small">Oben eintippen, z. B. „Müll rausbringen jeden Dienstag @Anna“.</p>
       </div>`;
     } else {
@@ -452,6 +471,7 @@
       delete p.new_tags;
     }
     if (td.tagFilter && !p.tag_ids.includes(td.tagFilter)) p.tag_ids.push(td.tagFilter);
+    if (td.catFilter) p.category = td.catFilter;
     if (td.filter === "private") p.is_private = true;
     if (td.filter === "mine" && !p.assigned_to && !p.is_private) p.assigned_to = me;
     openEdit(null, { ...p, created_by: me });
@@ -879,6 +899,12 @@
     if (t.dataset.todoTag !== undefined) {
       td.tagFilter = t.dataset.todoTag;
       storageSet("pp_todo_tag", td.tagFilter);
+      render();
+      return;
+    }
+    if (t.dataset.todoCat !== undefined) {
+      td.catFilter = t.dataset.todoCat;
+      storageSet("pp_todo_cat", td.catFilter);
       render();
       return;
     }

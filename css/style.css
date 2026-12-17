@@ -1025,8 +1025,8 @@ input[type="date"], input[type="time"] {
 }
 
 /* ---------- Tags in Aufgaben ---------- */
-#todo-tags:empty { display: none; }
-#todo-tags { padding-top: 6px; padding-bottom: 4px; margin-top: 0; }
+#todo-cats:empty, #todo-tags:empty { display: none; }
+#todo-cats, #todo-tags { padding-top: 6px; padding-bottom: 4px; margin-top: 0; }
 .todo-tags-block { display: flex; flex-direction: column; gap: 8px; }
 .field-label { font-weight: 500; font-size: .95rem; }
 .item-main .tag-row { margin-top: 3px; }
