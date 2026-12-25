@@ -234,6 +234,11 @@
           <div class="tile-name">Radio</div>
           <div class="tile-status" id="tile-ra-status">Sender hören</div>
         </a>
+        <a class="tile tile-active tile-tv" href="#/tv">
+          <div class="tile-icon">📺</div>
+          <div class="tile-name">TV-Merkliste</div>
+          <div class="tile-status" id="tile-tv-status">Nichts verpassen</div>
+        </a>
         <a class="tile tile-active tile-links" href="#/links">
           <div class="tile-icon">🔖</div>
           <div class="tile-name">Links</div>
@@ -560,6 +565,17 @@
      <div id="view-yearreview" class="view" hidden>
       <div class="yr-nav"><button type="button" class="icon-btn" id="btn-yr-prev" aria-label="Vorheriges Jahr">‹</button><strong id="yr-year"></strong><button type="button" class="icon-btn" id="btn-yr-next" aria-label="Nächstes Jahr">›</button></div>
       <div id="yr-body"></div>
+     </div>
+
+     <!-- ===== TV-Merkliste ===== -->
+     <div id="view-tv" class="view" hidden>
+      <form id="form-tv" class="inline-form tv-add" autocomplete="off">
+        <input type="text" name="text" maxlength="300" required placeholder="Tatort Sonntag 20:15 ARD" aria-label="Sendung mit Tag, Uhrzeit und Sender" enterkeyhint="done">
+        <button type="submit" class="btn btn-primary">Merken</button>
+      </form>
+      <p class="muted small tv-hint">Tippen oder diktieren. 15 Minuten vorher kommt eine Mitteilung, dazu steht die Sendung in deiner täglichen Mail.</p>
+      <div id="tv-form"></div>
+      <div id="tv-items"></div>
      </div>
 
      <!-- ===== Links ===== -->
@@ -2700,6 +2716,7 @@
   <script src="/js/radio.js"></script>
   <script src="/js/trips.js"></script>
   <script src="/js/yearreview.js"></script>
+  <script src="/js/tv.js"></script>
   <script src="/js/links.js"></script>
   <script src="/js/books.js"></script>
   <script src="/js/fitness.js"></script>

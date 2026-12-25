@@ -43,15 +43,16 @@
     const tomorrow = isoOf(t2);
     const hid = state.household.id;
     const q = p => p.then(r => (r.error ? null : r.data)).catch(() => null);
-    const [evs, todos, meal, waste, bdays] = await Promise.all([
+    const [evs, todos, meal, waste, bdays, tv] = await Promise.all([
       loadEvents(today).catch(() => []),
       q(sb.from("todos").select("title, due_date, due_time, priority").eq("household_id", hid).eq("is_done", false).lte("due_date", today)
         .order("due_time", { ascending: true, nullsFirst: false }).limit(50)),
       q(sb.from("meal_plan").select("*, recipes(name)").eq("household_id", hid).eq("day", today)),
       q(sb.from("waste_dates").select("day, kind, title").eq("household_id", hid).in("day", [today, tomorrow])),
-      q(sb.from("birthdays").select("id, name, birth_month, birth_day, birth_year, is_private").eq("household_id", hid))
+      q(sb.from("birthdays").select("id, name, birth_month, birth_day, birth_year, is_private").eq("household_id", hid)),
+      PP.tv.tonight().catch(() => [])
     ]);
-    return { today, tomorrow, evs, todos, meal, waste, bdays, at: Date.now() };
+    return { today, tomorrow, evs, todos, meal, waste, bdays, tv, at: Date.now() };
   }
 
   function lines(d) {
@@ -85,6 +86,10 @@
     const mine = meals.filter(m => !Array.isArray(m.eaters) || !m.eaters.length || m.eaters.includes(me));
     const dish = mine.map(m => (m.recipes && m.recipes.name) || m.title).filter(Boolean).join(" / ");
     if (dish) out.push({ icon: "🍽️", href: "#/essen", main: dish, sub: "Abendessen" });
+    // TV-Merkliste
+    const shows = (d.tv || []).filter(x => new Date(x.starts_at) > now - 30 * 60000);
+    if (shows.length) out.push({ icon: "📺", href: "#/tv", main: `${clock(new Date(shows[0].starts_at))} ${shows[0].title}`,
+      sub: [shows[0].channel, shows.length > 1 ? `+${shows.length - 1} weitere` : ""].filter(Boolean).join(" · ") });
     // Müllabfuhr (heute oder morgen)
     const W = PP.waste;
     const wToday = (d.waste || []).filter(w => w.day === d.today), wTom = (d.waste || []).filter(w => w.day === d.tomorrow);

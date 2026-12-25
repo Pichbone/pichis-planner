@@ -280,6 +280,7 @@
   });
 
   function openEditor(id, preset = {}) {
+    jn.fromTv = null;
     const e = id ? jn.entries.find(x => x.id === id) : null;
     jn.editing = e ? e.id : null;
     jn.draftMood = e ? e.mood : null;
@@ -350,6 +351,7 @@
         if (missingSql(err)) throw new Error("Bitte zuerst das SQL aus Schritt 13 in Supabase ausführen.");
         throw err;
       }
+      if (jn.fromTv && PP.tv) { PP.tv.seen(jn.fromTv); jn.fromTv = null; }
       closeSheets();
       render();
       refreshTile();
@@ -566,6 +568,17 @@
       } catch (err) {
         console.error(err);
         toast(missingSql(err) ? "Bitte zuerst das SQL aus Schritt 13 in Supabase ausführen." : translateError(err), true);
+        return;
+      }
+      // Aus der TV-Merkliste: Sendung in den Eintrag des Tages übernehmen
+      const go = PP.takePending && PP.takePending("journal");
+      if (go && go.media) {
+        const e = jn.entries.find(x => x.entry_date === go.date);
+        openEditor(e ? e.id : null, { date: go.date });
+        jn.mediaType = go.media.type;
+        addMedia(plain(go.media.title));
+        jn.fromTv = go.tvId;
+        $("#jm-box").scrollIntoView({ block: "center" });
       }
     },
     leave() {

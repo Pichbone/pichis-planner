@@ -2370,3 +2370,12 @@ body.has-radio .news-undo { bottom: calc(86px + env(safe-area-inset-bottom)); }
 .yr-list { margin: 0; padding: 0; list-style: none; } .yr-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); } .yr-list li:last-child { border-bottom: 0; } .yr-list .muted { flex-shrink: 0; }
 .yr-foot { margin: 14px 2px; } .jn-year { text-align: center; margin: 20px 0 0; } .jn-year a { color: var(--rose); font-weight: 600; }
 .yr-facts div { align-content: start; } .yr-facts strong { white-space: nowrap; font-size: 1.4rem; }
+
+/* ---------- TV-Merkliste ---------- */
+:root { --tv: #4338CA; --tv-soft: #E6E6FB; } @media (prefers-color-scheme: dark) { :root { --tv: #A9A5F5; --tv-soft: #1F1E38; } }
+.tile-tv { border-color: var(--tv); background: var(--tv-soft); } .tile-tv .tile-status { color: var(--tv); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tv-hint { margin: 8px 2px 14px; } .tv-form { margin-bottom: 14px; }
+.tv-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.tv-li { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.tv-row { display: flex; gap: 14px; padding: 12px 12px 4px; } .tv-time { display: grid; align-content: start; min-width: 76px; max-width: 92px; } .tv-time strong { font-size: 1.15rem; color: var(--tv); font-variant-numeric: tabular-nums; } .tv-time span { font-size: .78rem; color: var(--muted); }
+.tv-main { flex: 1; min-width: 0; display: grid; align-content: start; } .tv-title { font-weight: 650; overflow-wrap: anywhere; }

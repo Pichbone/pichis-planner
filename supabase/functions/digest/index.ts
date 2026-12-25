@@ -1213,6 +1213,7 @@ type Digest = {
   commute: Any | null;
   deadlines: Any[];
   maildocs?: Any[];
+  tv?: Any[];
 };
 
 // Fristen aus dem Archiv (Schritt 45)
@@ -1433,7 +1434,21 @@ async function collectDigest(admin: Any, userId: string, displayName: string, to
 
 function isEmpty(d: Digest) {
   return !d.events.length && !d.overdue.length && !d.dueToday.length && !d.shopping.length && !d.media.length &&
-    !d.birthdays.some((b: Any) => b.days === 0) && !d.dinner && !d.notes.length && !d.waste.length && !(d.deadlines || []).length && !(d.maildocs || []).length;
+    !d.birthdays.some((b: Any) => b.days === 0) && !d.dinner && !d.notes.length && !d.waste.length && !(d.deadlines || []).length && !(d.maildocs || []).length && !(d.tv || []).length;
+}
+
+// TV-Merkliste für die tägliche Mail. Ein TV-Abend reicht bis 5 Uhr früh.
+// Abend-Mail (Vorschau auf morgen): zusätzlich, was heute noch läuft.
+async function collectTv(admin: Any, userId: string, day: string, mode: "today" | "tomorrow") {
+  const now = Date.now(), H = 3600e3;
+  const end = berlinMidnight(addDaysIso(day, 1)).getTime() + 5 * H;
+  const from = mode === "tomorrow" ? now : Math.max(berlinMidnight(day).getTime(), now - 0.5 * H);
+  const { data, error } = await admin.from("tv_items").select("title, channel, kind, starts_at")
+    .eq("user_id", userId).eq("is_seen", false).gte("starts_at", new Date(from).toISOString()).lt("starts_at", new Date(end).toISOString())
+    .order("starts_at").limit(30);
+  if (error) { console.warn("TV-Merkliste:", error.message); return []; }   // SQL noch nicht eingespielt
+  const split = berlinMidnight(day).getTime() + 5 * H;
+  return (data || []).map((x: Any) => ({ ...x, tonight: mode === "tomorrow" && Date.parse(x.starts_at) < split }));
 }
 
 function eventTimeText(e: Any, today: string) {
@@ -1630,6 +1645,19 @@ function renderDigest(d: Digest, appUrl: string, mode: "today" | "tomorrow" = "t
     dinnerHtml = row(Day, `<strong>${title}</strong>`, sub, "#C2410C");
   }
 
+  // TV-Merkliste
+  let tvHtml = "";
+  if ((d.tv || []).length) {
+    textLines.push("", "IM FERNSEHEN");
+    tvHtml = d.tv.map((x: Any) => {
+      const p = berlinParts(new Date(x.starts_at)), late = p.time < "05:00";
+      const when = T ? (x.tonight ? "Heute" : "Morgen") : "";
+      const time = [when, p.time].filter(Boolean).join(" ") + (late ? " (nachts)" : "");
+      textLines.push(`- ${time}  ${x.title}${x.channel ? " (" + x.channel + ")" : ""}`);
+      return row(esc(time), `<strong>${esc(x.title)}</strong>`, esc(x.channel || ""), "#4338CA");
+    }).join("");
+  }
+
   // Notizen des Tages
   let notesHtml = "";
   if (d.notes.length) {
@@ -1668,6 +1696,7 @@ function renderDigest(d: Digest, appUrl: string, mode: "today" | "tomorrow" = "t
   ${notesHtml ? section("📝", `Notizen für ${day}`, notesHtml) : ""}
   ${section("✅", "Aufgaben", todosHtml)}
   ${dinnerHtml ? section("🍽️", "Abendessen", dinnerHtml) : ""}
+  ${tvHtml ? section("📺", "Im Fernsehen", tvHtml) : ""}
   ${section("🛒", "Einkaufsliste", shopHtml)}
   ${mediaHtml ? section("🎬", `${Day} erscheint`, mediaHtml) : ""}
   ${bdayHtml && d.birthdays[0].days !== 0 ? section("🎂", "Geburtstage demnächst", bdayHtml) : ""}
@@ -1957,6 +1986,7 @@ async function sendDigestFor(admin: Any, profile: Any, today: string, force: boo
 
   const day = mode === "tomorrow" ? addDaysIso(today, 1) : today;
   const d = await collectDigest(admin, profile.id, profile.display_name || "", day, mode === "today");
+  d.tv = await collectTv(admin, profile.id, day, mode);
   if (!force && profile.digest_skip_empty && isEmpty(d)) return { sent: false, reason: "leer" };
 
   const mail = renderDigest(d, Deno.env.get("APP_URL") || "", mode);
@@ -2312,6 +2342,7 @@ async function buildBackup(admin: Any, userId: string) {
     rss_feeds: () => all("rss_feeds").then(visible),
     rss_starred: () => own("rss_marks", { order: "link", filter: (q) => q.eq("starred", true) }),
     links: () => own("links", { optional: true }),
+    tv_items: () => own("tv_items", { optional: true }),
     journal: () => own("journal_entries"),
     journal_images: () => own("journal_images"),
     my_day: () => own("my_day"),
@@ -2361,7 +2392,7 @@ async function buildBackup(admin: Any, userId: string) {
 }
 
 const BACKUP_LABELS: [string, string[]][] = [
-  ["Aufgaben", ["todos"]], ["Einkaufsartikel", ["shopping_items"]], ["Notizen", ["notes"]], ["Links", ["links"]],
+  ["Aufgaben", ["todos"]], ["Einkaufsartikel", ["shopping_items"]], ["Notizen", ["notes"]], ["Links", ["links"]], ["TV-Merkliste", ["tv_items"]],
   ["Geburtstage", ["birthdays"]], ["Kontakte", ["contacts"]], ["Wiki-Seiten", ["wiki_pages"]], ["Archiv-Dokumente (nur Angaben)", ["archive_docs"]],
   ["Medien", ["media"]], ["Bücher (nur Angaben)", ["books"]], ["Nachrichten", ["messages"]], ["Tagebuch-Einträge", ["journal"]], ["Mein-Tag-Gespräche", ["my_day"]],
   ["Rezepte", ["recipes"]], ["Essensplan-Einträge", ["meal_plan"]], ["Reisen und Packlisten", ["trips"]], ["Autos", ["cars"]], ["Tankungen und Autokosten", ["car_fuelings", "car_costs"]],
@@ -2571,6 +2602,44 @@ async function commuteReminders(admin: Any, now: { date: string; time: string })
 // ---------------------------------------------------------------------
 // Aufgaben-Erinnerungen per Push (zur eingestellten Zeit)
 // ---------------------------------------------------------------------
+
+// TV-Merkliste: Mitteilung rund 15 Minuten vor Beginn
+async function tvReminders(admin: Any) {
+  const result = { due: 0, sent: 0 };
+  const now = Date.now();
+  // knapp unter 20 Minuten: So kommt sie auch bei einem Zeitplan von 15 Minuten immer vor dem Start
+  const { data: items, error } = await admin.from("tv_items").select("id, user_id, title, channel, starts_at")
+    .is("reminded_at", null).eq("is_seen", false)
+    .gte("starts_at", new Date(now - 5 * 60e3).toISOString()).lte("starts_at", new Date(now + 19.5 * 60e3).toISOString()).limit(200);
+  if (error) {
+    if (/tv_items/.test(error.message || "")) return result;   // SQL noch nicht eingespielt
+    throw error;
+  }
+  if (!items || !items.length) return result;
+  const { data: keyRow } = await admin.from("app_secrets").select("value").eq("key", "vapid").maybeSingle();
+  const keys = keyRow?.value;
+  for (const x of items) {
+    result.due++;
+    // zuerst merken, damit es auch bei Fehlern keine doppelten Mitteilungen gibt
+    const { error: e1 } = await admin.from("tv_items").update({ reminded_at: new Date().toISOString() }).eq("id", x.id);
+    if (e1 || !keys?.publicKey) continue;
+    const { data: subs } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", x.user_id);
+    const gone: string[] = [];
+    for (const s of subs || []) {
+      try {
+        const status = await sendPush(s, {
+          title: "📺 " + String(x.title).slice(0, 120),
+          body: [berlinParts(new Date(x.starts_at)).time + " Uhr", x.channel].filter(Boolean).join(" · "),
+          url: "/#/tv", tag: "tv-" + x.id,
+        }, keys, pushSubject());
+        if (status === 404 || status === 410) gone.push(s.id);
+        else if (status >= 200 && status < 300) result.sent++;
+      } catch (err) { console.warn("TV-Push fehlgeschlagen", err); }
+    }
+    if (gone.length) await admin.from("push_subscriptions").delete().in("id", gone);
+  }
+  return result;
+}
 
 async function todoReminders(admin: Any) {
   const result = { due: 0, sent: 0 };
@@ -3261,6 +3330,8 @@ async function mailDocsRun(admin: Any) {
 
 async function runCron(admin: Any) {
   const now = berlinParts(new Date());
+  let tv: Any = null;   // zuerst, weil es hier auf Minuten ankommt
+  try { tv = await tvReminders(admin); } catch (err) { console.error("TV-Erinnerung:", err); }
   let journal: Any = null;
   try { journal = await journalReminders(admin, now); } catch (err) { console.error("Tagebuch-Erinnerung:", err); }
   let backup: Any = null;
@@ -3317,7 +3388,7 @@ async function runCron(admin: Any) {
       }
     }
   }
-  return { ...result, journal, birthdays, myday, todos, commute, backup, waste, water, deadlines, weekly, music, maildocs };
+  return { ...result, journal, birthdays, myday, todos, commute, backup, waste, water, deadlines, weekly, music, maildocs, tv };
 }
 
 // ---------------------------------------------------------------------
