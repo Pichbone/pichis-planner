@@ -2230,79 +2230,150 @@ async function birthdayReminders(admin: Any, now: { date: string; time: string }
 
 // ---------------------------------------------------------------------
 // Sicherung: alle Daten, die die Person sehen darf, als JSON-Datei
-// (Dateien wie Fotos und PDFs bleiben im Supabase-Speicher; enthalten sind ihre Namen)
+// (Dateien wie Fotos und PDFs bleiben im Speicher bzw. in HiDrive; enthalten sind ihre Namen)
+// Kommt eine neue Tabelle dazu: hier ergänzen – mit derselben Sichtbarkeit wie in der App!
 // ---------------------------------------------------------------------
 
 async function buildBackup(admin: Any, userId: string) {
-  const { data: hm } = await admin.from("household_members").select("household_id, role, joined_at").eq("user_id", userId);
+  const { data: hm, error: hmError } = await admin.from("household_members").select("household_id, role, joined_at").eq("user_id", userId);
+  if (hmError) throw hmError;
   const hids: string[] = (hm || []).map((x: Any) => x.household_id);
-  const visible = (rows: Any[], own = "created_by") => (rows || []).filter((r: Any) => !r.is_private || r[own] === userId);
-  const all = async (table: string, cols = "*", filter?: (q: Any) => Any) => {
-    if (!hids.length) return [];
-    let q = admin.from(table).select(cols).in("household_id", hids);
-    if (filter) q = filter(q);
-    const { data, error } = await q.limit(20000);
-    if (error) { console.warn("Sicherung", table, error.message); return []; }
-    return data || [];
-  };
-  const own = async (table: string, col = "user_id") => {
-    const { data, error } = await admin.from(table).select("*").eq(col, userId).limit(20000);
-    if (error) { console.warn("Sicherung", table, error.message); return []; }
-    return data || [];
-  };
+  const failed: string[] = [];
 
-  const [households, members, lists, items, todos, attachments, notes, tags, meta, media, messages, birthdays, wiki, wikiFiles] = await Promise.all([
-    hids.length ? admin.from("households").select("id, name, created_at").in("id", hids).then((r: Any) => r.data || []) : [],
-    all("household_members", "household_id, user_id, role, joined_at"),
-    all("shopping_lists"), all("shopping_items"),
-    all("todos"), all("todo_attachments", "id, todo_id, name, size, mime, path, created_at"),
-    all("notes"), all("event_tags"), all("event_meta"), all("media_items"),
-    all("messages", "*", (q: Any) => q.or(`recipient_id.is.null,recipient_id.eq.${userId},sender_id.eq.${userId}`)),
-    all("birthdays"),
-    all("wiki_pages", "id, household_id, kind, title, icon, category, subject, content_html, tag_ids, is_private, is_pinned, created_by, created_at, updated_at"),
-    all("wiki_files", "id, page_id, household_id, name, size, mime, pages, path, created_at"),
-  ]);
-  const ids = [...new Set(members.map((m: Any) => m.user_id))];
-  const { data: profs } = ids.length ? await admin.from("profiles").select("id, display_name").in("id", ids) : { data: [] };
+  // Supabase liefert höchstens 1000 Zeilen je Abfrage: seitenweise lesen, sonst fehlt der Rest unbemerkt
+  type Opt = { cols?: string; order?: string; filter?: (q: Any) => Any; optional?: boolean };
+  const read = async (table: string, scope: (q: Any) => Any, { cols = "*", order = "id", filter, optional }: Opt = {}) => {
+    const rows: Any[] = [];
+    try {
+      for (let off = 0; ; ) {
+        let q = scope(admin.from(table).select(cols));
+        if (filter) q = filter(q);
+        const { data, error } = await q.order(order).range(off, off + 999);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if (!data || !data.length) break;
+        off += data.length;
+        if (off >= 200000) throw new Error("zu viele Zeilen");
+      }
+      return rows;
+    } catch (err) {
+      const msg = String((err as Any)?.message || err);
+      console.warn("Sicherung", table, msg);
+      if (!(optional && /does not exist|schema cache|could not find/i.test(msg))) failed.push(table);
+      return [];
+    }
+  };
+  const all = async (table: string, opt: Opt = {}) => hids.length ? await read(table, (q) => q.in("household_id", hids), opt) : [];
+  const own = (table: string, opt: Opt = {}) => read(table, (q) => q.eq("user_id", userId), opt);
+  // Zeilen, die zu bestimmten Einträgen gehören (in Paketen, damit die Abfrage nicht zu lang wird)
+  const of = async (table: string, col: string, ids: string[], opt: Opt = {}) => {
+    const rows: Any[] = [];
+    for (let i = 0; i < ids.length; i += 100) rows.push(...await read(table, (q) => q.in(col, ids.slice(i, i + 100)), opt));
+    return rows;
+  };
+  const visible = (rows: Any[]) => rows.filter((r: Any) => !r.is_private || r.created_by === userId);
+  const idSet = (rows: Any[]) => new Set(rows.map((r: Any) => r.id));
+
+  // In kleinen Gruppen laden, damit die Datenbank nicht mit 40 Abfragen auf einmal belastet wird
+  const jobs: Record<string, () => Promise<Any[]>> = {
+    households: () => hids.length ? read("households", (q) => q.in("id", hids), { cols: "id, name, created_at" }) : Promise.resolve([]),
+    members: () => all("household_members", { cols: "household_id, user_id, role, joined_at", order: "user_id" }),
+    shopping_lists: () => all("shopping_lists"),
+    shopping_items: () => all("shopping_items"),
+    shopping_history: () => all("shopping_history", { cols: "household_id, name, name_key, category, use_count", order: "name_key" }),
+    todos: () => all("todos").then(visible),
+    todo_attachments: () => all("todo_attachments", { cols: "id, todo_id, name, size, mime, path, created_at" }),
+    notes: () => all("notes").then(visible),
+    tags: () => all("event_tags"),
+    event_meta: () => all("event_meta"),
+    media: () => all("media_items"),
+    music_artists: () => own("music_artists"),
+    messages: () => all("messages", { filter: (q) => q.or(`recipient_id.is.null,recipient_id.eq.${userId},sender_id.eq.${userId}`) }),
+    birthdays: () => all("birthdays").then(visible),
+    contacts: () => all("contacts").then(visible),
+    wiki_pages: () => all("wiki_pages", { cols: "id, household_id, kind, title, icon, category, subject, content_html, tag_ids, is_private, is_pinned, created_by, created_at, updated_at" }).then(visible),
+    wiki_files: () => all("wiki_files", { cols: "id, page_id, household_id, name, size, mime, pages, path, created_at" }),
+    archive_docs: () => all("archive_docs", { cols: "id, household_id, title, category, doc_date, notes, tag_ids, file_name, file_path, size, mime, pages, is_private, created_by, created_at, updated_at" }).then(visible),
+    archive_deadlines: () => all("archive_deadlines"),
+    recipes: () => all("recipes").then(visible),
+    meal_plan: () => all("meal_plan"),
+    waste_dates: () => all("waste_dates"),
+    trips: () => all("trips").then(visible),
+    trip_items: () => all("trip_items"),
+    cars: () => all("cars").then(visible),
+    car_fuelings: () => all("car_fuelings"),
+    car_costs: () => all("car_costs"),
+    subscriptions: () => all("subscriptions").then(visible),
+    // Überraschungen bleiben geheim: keine Ideen, die andere für diese Person notiert haben, und nur eigene „Ich schenke das“
+    gift_wishes: () => all("gift_wishes").then((r) => r.filter((w: Any) => w.for_user !== userId || w.created_by === userId)),
+    gift_claims: () => all("gift_claims", { order: "wish_id" }).then((r) => r.filter((c: Any) => c.claimed_by === userId)),
+    books: () => all("books", { cols: "id, household_id, title, author, format, file_name, path, size" }),
+    book_reads: () => own("book_reads", { order: "book_id" }),
+    rss_feeds: () => all("rss_feeds").then(visible),
+    rss_starred: () => own("rss_marks", { order: "link", filter: (q) => q.eq("starred", true) }),
+    links: () => own("links", { optional: true }),
+    journal: () => own("journal_entries"),
+    journal_images: () => own("journal_images"),
+    my_day: () => own("my_day"),
+    health_weight: () => own("health_weight"),
+    health_drinks: () => own("health_drinks"),
+    health_drink_presets: () => own("health_drink_presets"),
+    health_meals: () => own("health_meals"),
+    health_goals: () => own("health_goals", { order: "user_id" }),
+    fit_exercises: () => own("fit_exercises"),
+    fit_plans: () => own("fit_plans"),
+    fit_plan_items: () => own("fit_plan_items"),
+    fit_sessions: () => own("fit_sessions"),
+    fit_sets: () => own("fit_sets"),
+    mail_senders: () => own("mail_senders"),
+  };
+  const d: Record<string, Any[]> = {};
+  const names = Object.keys(jobs);
+  for (let i = 0; i < names.length; i += 8) {
+    await Promise.all(names.slice(i, i + 8).map(async (k) => { d[k] = await jobs[k](); }));
+  }
+
+  // Unterpunkte nur zu Einträgen, die die Person sehen darf
+  const keep = (child: string, col: string, parent: string) => { const ok = idSet(d[parent]); d[child] = d[child].filter((r: Any) => ok.has(r[col])); };
+  keep("todo_attachments", "todo_id", "todos");
+  keep("wiki_files", "page_id", "wiki_pages");
+  keep("archive_deadlines", "doc_id", "archive_docs");
+  keep("trip_items", "trip_id", "trips");
+  keep("car_fuelings", "car_id", "cars");
+  keep("car_costs", "car_id", "cars");
+  d.task_contacts = await of("task_contacts", "task_id", d.todos.map((t: Any) => t.id), { order: "contact_id" });
+
+  const profs = d.members.length ? await read("profiles", (q) => q.in("id", [...new Set(d.members.map((m: Any) => m.user_id))]), { cols: "id, display_name" }) : [];
   const { data: me } = await admin.from("profiles").select("*").eq("id", userId).maybeSingle();
-  const visTodos = visible(todos);
-  const visTodoIds = new Set(visTodos.map((t: Any) => t.id));
-  const visWiki = visible(wiki);
-  const visWikiIds = new Set(visWiki.map((w: Any) => w.id));
-
+  const { households, members, ...rest } = d;
   return {
     app: "Pichis Planner",
-    format: 1,
+    format: 2,
     created_at: new Date().toISOString(),
     user_id: userId,
-    hinweis: "Sicherung aller Daten, die diese Person sehen darf. Fotos und PDFs selbst sind nicht enthalten (nur ihre Namen).",
+    hinweis: "Sicherung aller Daten, die diese Person sehen darf. Nicht enthalten: Fotos, PDFs und andere Dateien selbst (nur ihre Namen), Kalendertermine (liegen in iCloud), das Mail-Archiv (liegt in HiDrive), Teilnehmer von Terminen sowie Passwörter und Zugangsschlüssel.",
+    nicht_gesichert: [...new Set(failed)],
     households,
-    members: members.map((m: Any) => ({ ...m, name: (profs || []).find((p: Any) => p.id === m.user_id)?.display_name || "" })),
+    members: members.map((m: Any) => ({ ...m, name: profs.find((p: Any) => p.id === m.user_id)?.display_name || "" })),
     my_settings: me ? Object.fromEntries(Object.entries(me).filter(([k]) => !/secret|token|push/i.test(k))) : null,
-    shopping_lists: lists,
-    shopping_items: items,
-    todos: visTodos,
-    todo_attachments: attachments.filter((a: Any) => visTodoIds.has(a.todo_id)),
-    notes: visible(notes),
-    tags,
-    event_meta: meta,
-    media: media,
-    messages,
-    birthdays: visible(birthdays),
-    wiki_pages: visWiki,
-    wiki_files: wikiFiles.filter((f: Any) => visWikiIds.has(f.page_id)),
-    journal: await own("journal_entries"),
-    journal_images: await own("journal_images"),
-    my_day: await own("my_day"),
+    ...rest,
   };
 }
 
-function backupCounts(b: Any) {
-  return [
-    ["Aufgaben", b.todos.length], ["Einkaufsartikel", b.shopping_items.length], ["Notizen", b.notes.length],
-    ["Geburtstage", b.birthdays.length], ["Wiki-Seiten", b.wiki_pages.length], ["Medien", b.media.length],
-    ["Nachrichten", b.messages.length], ["Tagebuch-Einträge", b.journal.length], ["Mein-Tag-Gespräche", b.my_day.length],
-  ].filter(([, n]) => n);
+const BACKUP_LABELS: [string, string[]][] = [
+  ["Aufgaben", ["todos"]], ["Einkaufsartikel", ["shopping_items"]], ["Notizen", ["notes"]], ["Links", ["links"]],
+  ["Geburtstage", ["birthdays"]], ["Kontakte", ["contacts"]], ["Wiki-Seiten", ["wiki_pages"]], ["Archiv-Dokumente (nur Angaben)", ["archive_docs"]],
+  ["Medien", ["media"]], ["Bücher (nur Angaben)", ["books"]], ["Nachrichten", ["messages"]], ["Tagebuch-Einträge", ["journal"]], ["Mein-Tag-Gespräche", ["my_day"]],
+  ["Rezepte", ["recipes"]], ["Essensplan-Einträge", ["meal_plan"]], ["Reisen und Packlisten", ["trips"]], ["Autos", ["cars"]], ["Tankungen und Autokosten", ["car_fuelings", "car_costs"]],
+  ["Abos und Verträge", ["subscriptions"]], ["Wünsche und Geschenkideen", ["gift_wishes"]], ["Trainings", ["fit_sessions"]],
+  ["Gewichtseinträge", ["health_weight"]], ["Mahlzeiten", ["health_meals"]], ["Getränke", ["health_drinks"]],
+];
+function backupCounts(b: Any): [string, number][] {
+  return BACKUP_LABELS.map(([label, keys]) => [label, keys.reduce((n, k) => n + (b[k] || []).length, 0)] as [string, number]).filter(([, n]) => n);
+}
+
+async function gzip(s: string) {
+  return new Uint8Array(await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
 }
 
 async function sendBackup(admin: Any, userId: string, name: string) {
@@ -2310,7 +2381,9 @@ async function sendBackup(admin: Any, userId: string, name: string) {
   if (error || !u?.user?.email) throw new UserError("Keine E-Mail-Adresse gefunden.", 500);
   const b = await buildBackup(admin, userId);
   const json = JSON.stringify(b, null, 1);
-  if (json.length > 15 * 1024 * 1024) throw new UserError("Die Sicherung ist zu groß für eine E-Mail – bitte in der App herunterladen.", 413);
+  // Große Sicherungen gepackt schicken (.gz öffnen Mac und Windows per Doppelklick)
+  const zipped = json.length > 5 * 1024 * 1024 ? await gzip(json) : null;
+  if (zipped && zipped.length > 15 * 1024 * 1024) throw new UserError("Die Sicherung ist zu groß für eine E-Mail – bitte in der App herunterladen.", 413);
   const today = berlinParts(new Date()).date;
   const counts = backupCounts(b);
   const list = counts.map(([k, n]) => `${n} ${k}`).join(", ");
@@ -2319,8 +2392,8 @@ async function sendBackup(admin: Any, userId: string, name: string) {
 
 im Anhang ist die Sicherung deiner Daten aus Pichis Planner vom ${shortDate(today)}.
 Enthalten: ${list || "keine Einträge"}.
-
-Bitte die Datei gut aufheben (z. B. in iCloud Drive). Fotos und PDFs selbst sind nicht enthalten.
+${b.nicht_gesichert.length ? `\nAchtung: Diese Bereiche konnten nicht gelesen werden und fehlen: ${b.nicht_gesichert.join(", ")}.\n` : ""}
+Bitte die Datei gut aufheben (z. B. in iCloud Drive). Nicht enthalten sind Fotos und PDFs selbst, Kalendertermine (iCloud) und das Mail-Archiv (HiDrive).
 `;
   const html = `<!doctype html><html lang="de"><body style="margin:0;background:#F6F1E8;font:15px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#1F2A27">
 <div style="max-width:560px;margin:0 auto;padding:24px 16px">
@@ -2328,10 +2401,13 @@ Bitte die Datei gut aufheben (z. B. in iCloud Drive). Fotos und PDFs selbst sind
 <h1 style="font:700 22px Georgia,serif;margin:6px 0 12px">💾 Deine Sicherung</h1>
 <p>Hallo ${esc(name || "")}, im Anhang ist die Sicherung deiner Daten vom ${esc(shortDate(today))}.</p>
 <p style="background:#FFFDF9;border:1px solid #E2D9CA;border-radius:12px;padding:12px 16px">${counts.map(([k, n]) => `<b>${n}</b> ${esc(k)}`).join(" · ") || "Keine Einträge"}</p>
-<p style="color:#6B706B;font-size:13px">Bitte die Datei gut aufheben, z. B. in iCloud Drive. Fotos und PDFs selbst sind nicht enthalten, nur ihre Namen. Die Sicherung kannst du in der App unter Einstellungen abschalten.</p>
+${b.nicht_gesichert.length ? `<p style="border:1px solid #B5402B;border-radius:12px;padding:12px 16px">⚠️ Diese Bereiche konnten nicht gelesen werden und fehlen: ${esc(b.nicht_gesichert.join(", "))}</p>` : ""}
+<p style="color:#6B706B;font-size:13px">Bitte die Datei gut aufheben, z. B. in iCloud Drive. Nicht enthalten sind Fotos und PDFs selbst (nur ihre Namen), Kalendertermine (iCloud) und das Mail-Archiv (HiDrive). Die Sicherung kannst du in der App unter Einstellungen abschalten.</p>
 </div></body></html>`;
-  await sendMail(u.user.email, subject, html, text, [{ name: `pichis-planner-sicherung-${today}.json`, type: "application/json", content: json }]);
-  return { sent: true, to: u.user.email, counts };
+  await sendMail(u.user.email, subject, html, text, [zipped
+    ? { name: `pichis-planner-sicherung-${today}.json.gz`, type: "application/gzip", bytes: zipped }
+    : { name: `pichis-planner-sicherung-${today}.json`, type: "application/json", content: json }]);
+  return { sent: true, to: u.user.email, counts, failed: b.nicht_gesichert };
 }
 
 async function backupRun(admin: Any, now: { date: string; time: string }) {
@@ -2348,7 +2424,17 @@ async function backupRun(admin: Any, now: { date: string; time: string }) {
     result.checked++;
     await admin.from("profiles").update({ backup_last: now.date }).eq("id", p.id);
     try { await sendBackup(admin, p.id, p.display_name); result.sent++; }
-    catch (err) { result.failed++; console.error("Sicherung für", p.id, err); }
+    catch (err) {
+      result.failed++;
+      console.error("Sicherung für", p.id, err);
+      // Nicht still scheitern: kurz Bescheid geben
+      try {
+        const { data: u } = await admin.auth.admin.getUserById(p.id);
+        const why = err instanceof UserError ? err.message : "Unerwarteter Fehler.";
+        const msg = "Die monatliche Sicherung von Pichis Planner hat nicht geklappt. Bitte in der App unter Einstellungen, Sicherung selbst herunterladen.";
+        if (u?.user?.email) await sendMail(u.user.email, "Sicherung Pichis Planner fehlgeschlagen", `<!doctype html><html lang="de"><body><p>${esc(msg)}</p><p>Grund: ${esc(why)}</p></body></html>`, `${msg}\n\nGrund: ${why}\n`);
+      } catch (e2) { console.error("Hinweis zur Sicherung:", e2); }
+    }
   }
   return result;
 }

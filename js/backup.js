@@ -49,7 +49,8 @@
     b.textContent = "Wird gesendet …";
     try {
       const r = await call("backup_send");
-      toast(`Sicherung an ${r.to} geschickt.`);
+      if (r.failed && r.failed.length) toast(`Sicherung geschickt, aber unvollständig. Es fehlt: ${r.failed.join(", ")}`, true);
+      else toast(`Sicherung an ${r.to} geschickt.`);
     } catch (err) {
       toast(err.message || translateError(err), true);
     } finally {
@@ -74,6 +75,7 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
+      if (data.nicht_gesichert && data.nicht_gesichert.length) toast(`Die Sicherung ist unvollständig. Es fehlt: ${data.nicht_gesichert.join(", ")}`, true);
     } catch (err) {
       toast(err.message || translateError(err), true);
     } finally {
