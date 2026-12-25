@@ -28,7 +28,8 @@
 
   const ra = { active: false, tab: null, query: "", list: [], cache: new Map(), loading: false, error: "", req: 0 };
   // want = der Nutzer möchte hören; status = was gerade wirklich passiert
-  const pl = { station: null, want: false, status: "stopped", tries: 0, timer: null, stall: null, run: 0 };
+  const pl = { station: null, want: false, status: "stopped", tries: 0, timer: null, stall: null, run: 0, sleepAt: 0, sleepTimer: null };
+  const SLEEP = [15, 30, 45, 60, 90];     // Minuten
 
   const audio = new Audio();
   audio.preload = "none";
@@ -151,6 +152,7 @@
     pl.status = s;
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = s === "stopped" ? "none" : pl.want ? "playing" : "paused";
     paintBar();
+    paintSleep();
     paintRows();
     paintTile();
   }
@@ -205,9 +207,44 @@
     if (station) fetch(`${SERVERS[0]}/json/url/${encodeURIComponent(station.id)}`).catch(() => { /* egal */ });
   }
 
+  // ---------- Sleeptimer ----------
+  function setSleep(min) {
+    clearTimeout(pl.sleepTimer);
+    pl.sleepAt = min ? Date.now() + min * 60000 : 0;
+    checkSleep();
+    paintBar();
+    paintSleep();
+  }
+  // Im Hintergrund bremst das iPhone Zeitgeber: deshalb zusätzlich bei jedem Lebenszeichen des Players prüfen
+  function checkSleep() {
+    if (!pl.sleepAt) return;
+    const left = pl.sleepAt - Date.now();
+    if (left <= 0) {
+      pl.sleepAt = 0;
+      clearTimeout(pl.sleepTimer);
+      if (pl.want) pause(); else { paintBar(); paintSleep(); }
+      return;
+    }
+    clearTimeout(pl.sleepTimer);
+    pl.sleepTimer = setTimeout(() => { checkSleep(); if (pl.sleepAt) { paintBar(); paintSleep(); } }, Math.min(left, 20000));
+  }
+  let lastTick = 0;
+  audio.addEventListener("timeupdate", () => { if (pl.sleepAt && (Date.now() >= pl.sleepAt || Date.now() - lastTick > 20000)) { lastTick = Date.now(); checkSleep(); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSleep(); });
+  const sleepLeft = () => (pl.sleepAt ? Math.max(1, Math.ceil((pl.sleepAt - Date.now()) / 60000)) : 0);
+
+  function paintSleep() {
+    if (!ra.active) return;
+    const box = $("#ra-sleep");
+    if (!pl.station) { box.innerHTML = ""; return; }
+    box.innerHTML = `<div class="ra-sleep"><span class="small">🌙 Ausschalten ${pl.sleepAt ? `in <strong>${sleepLeft()} Min.</strong>` : "nach"}</span>
+      ${pl.sleepAt ? `<button type="button" class="chip" data-ra-sleep="0">Timer aus</button>` : SLEEP.map(m => `<button type="button" class="chip" data-ra-sleep="${m}">${m} Min.</button>`).join("")}</div>`;
+  }
+
   function pause() {
     pl.want = false;
     clearTimers();
+    clearTimeout(pl.sleepTimer); pl.sleepAt = 0;
     audio.pause();
     setStatus("paused");
   }
@@ -216,6 +253,7 @@
     pl.want = false;
     pl.run++;
     clearTimers();
+    clearTimeout(pl.sleepTimer); pl.sleepAt = 0;
     audio.pause();
     audio.removeAttribute("src");
     audio.load();
@@ -268,6 +306,7 @@
 
   function render() {
     if (!ra.active) return;
+    paintSleep();
     if (ra.tab === "favs" && !ra.query) ra.list = favs();
     $("#ra-tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" class="chip${!ra.query && ra.tab === k ? " active" : ""}" data-ra-tab="${k}">${l}</button>`).join("");
     const box = $("#ra-body");
@@ -302,7 +341,7 @@
     document.body.classList.toggle("has-radio", !!s);
     if (!s) return;
     if (bar.dataset.id !== s.id) { bar.dataset.id = s.id; $("#rb-logo").innerHTML = icon(s); $("#rb-name").textContent = s.name; }
-    $("#rb-status").textContent = statusText();
+    $("#rb-status").textContent = statusText() + (pl.sleepAt ? ` · 🌙 noch ${sleepLeft()} Min.` : "");
     const b = $("#rb-toggle");
     b.textContent = pl.want ? "⏸\uFE0E" : "▶\uFE0E";
     b.setAttribute("aria-label", pl.want ? "Radio anhalten" : "Radio abspielen");
@@ -325,6 +364,7 @@
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.raTab) { ra.tab = b.dataset.raTab; ra.query = ""; $("#ra-search").q.value = ""; loadTab(); return; }
+    if (b.dataset.raSleep) { const m = +b.dataset.raSleep; setSleep(m); toast(m ? `Das Radio geht in ${m} Minuten aus.` : "Timer ausgeschaltet."); return; }
     if ("raRetry" in b.dataset) { loadTab(); return; }
     const row = b.closest(".ra-row"), s = row && byId(row.dataset.raId);
     if (!s) return;

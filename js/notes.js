@@ -389,6 +389,7 @@
 
   PP.notes = {
     addSummary,
+    setAi(id, ai) { const n = nt.notes.find(x => x.id === id); if (n) n.ai = ai; },
     open: id => openEditor(id),
     create: preset => openEditor(null, preset || {})
   };

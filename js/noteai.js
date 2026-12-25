@@ -25,28 +25,60 @@
     throw new Error(msg);
   }
 
+  // ---------- Merken an der Notiz (Spalte notes.ai) ----------
+  const keyOf = n => { let h = 5381; for (const c of n.title + "|" + n.body) h = ((h * 33) ^ c.codePointAt(0)) >>> 0; return h.toString(36) + "-" + n.body.length; };
+  const norm = t => String(t || "").toLowerCase().replace(/[^a-z0-9äöüß]+/g, " ").trim();
+
+  function remember(note, d) {
+    const ai = { v: 1, key: keyOf(note), at: d.at, summary: d.summary, title: d.title, sumDone: !!d.sumDone, tasks: d.tasks, events: d.events, docs: d.docs };
+    note.ai = ai;
+    na.cache.set(note.id, ai);
+    // Ohne die Spalte gilt die Auswertung nur bis zum Neustart der App
+    return sb.from("notes").update({ ai }).eq("id", note.id).then(({ error }) => {
+      if (error) console.warn("Auswertung merken:", error.message);
+      else PP.notes.setAi(note.id, ai);
+    });
+  }
+
+  function stored(note) {
+    const a = [na.cache.get(note.id), note.ai].filter(x => x && x.v === 1 && Array.isArray(x.tasks) && Array.isArray(x.events) && Array.isArray(x.docs))
+      .sort((x, y) => String(y.at).localeCompare(String(x.at)))[0];
+    return a ? JSON.parse(JSON.stringify(a)) : null;
+  }
+
   // ---------- Auswerten ----------
-  async function open(note) {
+  async function open(note, force) {
     const run = ++na.run;
     na.note = note;
     na.data = null;
     openSheet("sheet-note-ai");
     $("#na-save").hidden = true;
-    const key = note.id + "|" + note.title + "|" + note.body;
-    if (na.cache.has(key)) { na.data = na.cache.get(key); render(); return; }
-    $("#na-body").innerHTML = `<p class="muted cal-empty">✨ Notiz wird ausgewertet …</p>`;
+    const old = stored(note);
     try {
-      const r = await assist({ action: "note", title: note.title, text: note.body, members: state.members.map(m => m.name) });
-      let cals = null, calError = "";
-      if (r.events.length) {
-        try { cals = await PP.calendarQuick.calendars(); } catch (err) { calError = err.message; }
+      let d;
+      if (old && !force && old.key === keyOf(note)) d = old;
+      else {
+        $("#na-body").innerHTML = `<p class="muted cal-empty">✨ Notiz wird ausgewertet …</p>`;
+        const r = await assist({ action: "note", title: note.title, text: note.body, members: state.members.map(m => m.name) });
+        // Schon Angelegtes behalten und nicht noch einmal vorschlagen
+        const doneT = old ? old.tasks.filter(x => x.done) : [], doneE = old ? old.events.filter(x => x.done) : [];
+        const dupT = t => doneT.some(x => norm(x.orig || x.title) === norm(t.title) || norm(x.title) === norm(t.title));
+        const dupE = e => doneE.some(x => (norm(x.orig || x.title) === norm(e.title) || norm(x.title) === norm(e.title)) && x.date === e.date);
+        d = {
+          at: new Date().toISOString(), summary: r.summary, title: r.title,
+          tasks: [...doneT, ...r.tasks.filter(t => !dupT(t)).map(t => ({ ...t, orig: t.title, on: true }))],
+          events: [...doneE, ...r.events.filter(e => !dupE(e)).map(e => ({ ...e, orig: e.title, on: true }))], docs: r.docs
+        };
+        remember(note, d);
+        if (run !== na.run) return;
       }
-      if (run !== na.run) return;
-      na.data = {
-        summary: r.summary, title: r.title, cals, calError, calId: cals && cals.selected,
-        tasks: r.tasks.map(t => ({ ...t, on: true })), events: r.events.map(e => ({ ...e, on: !!(cals && cals.list.length) })), docs: r.docs
-      };
-      na.cache.set(key, na.data);
+      if (d.events.some(e => !e.done)) {
+        try { d.cals = await PP.calendarQuick.calendars(); } catch (err) { d.calError = err.message; }
+        if (run !== na.run) return;
+        d.calId = d.cals && d.cals.selected;
+        if (!d.cals || !d.cals.list.length) d.events.forEach(e => { e.on = false; });
+      }
+      na.data = d;
       render();
     } catch (err) {
       if (run !== na.run) return;
@@ -78,10 +110,12 @@
   function render() {
     const d = na.data;
     if (!d) return;
-    const calPick = d.cals && d.cals.list.length
+    const openEvents = d.events.some(e => !e.done);
+    const calPick = !openEvents ? "" : d.cals && d.cals.list.length
       ? `<label class="na-cal">Kalender <select id="na-cal">${d.cals.list.map(c => `<option value="${c.id}"${c.id === d.calId ? " selected" : ""}>${escapeHtml(c.name)}</option>`).join("")}</select></label>`
       : `<p class="muted small">${escapeHtml(d.calError || "Kein eigener iCloud-Kalender verbunden – Termine können noch nicht angelegt werden.")}</p>`;
     $("#na-body").innerHTML = `
+      <p class="muted small na-at">Ausgewertet am ${new Date(d.at).toLocaleString("de-DE", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })} Uhr · <button type="button" class="link small" id="na-again">↻ Neu auswerten</button></p>
       <h3 class="sheet-sub">Zusammenfassung</h3>
       <div class="na-sum">${escapeHtml(d.summary)}</div>
       ${d.summary ? `<button type="button" class="btn btn-small" id="na-sum-add" ${d.sumDone ? "disabled" : ""}>${d.sumDone ? "✓ Steht in der Notiz" : "Oben in die Notiz einfügen"}</button>` : ""}
@@ -123,7 +157,7 @@
   }
 
   $("#na-save").addEventListener("click", async () => {
-    const d = na.data, btn = $("#na-save");
+    const d = na.data, note = na.note, btn = $("#na-save");
     const todo = [...d.tasks.map(x => [x, addTask]), ...d.events.map(x => [x, y => PP.calendarQuick.create(y, d.calId)])].filter(([x]) => x.on && !x.done);
     if (todo.some(([x]) => !x.title.trim())) { toast("Bitte überall einen Titel eintragen.", true); return; }
     if (d.events.some(x => x.on && !x.done && !x.date)) { toast("Bitte bei jedem Termin ein Datum eintragen.", true); return; }
@@ -136,6 +170,7 @@
       try { await fn(x); x.done = true; ok++; } catch (err) { console.error(err); fail = fail || `„${x.title}“: ${translateError(err)}`; }
     }
     btn.disabled = false;
+    if (ok) remember(note, d);
     if (na.data === d) render();
     if (PP.calendarRefreshExtras) PP.calendarRefreshExtras();
     toast(fail ? `${ok} angelegt. Nicht geklappt: ${fail}` : ok === 1 ? "1 Eintrag angelegt." : `${ok} Einträge angelegt.`, !!fail);
@@ -159,15 +194,15 @@
   $("#na-body").addEventListener("click", async e => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.id === "na-again") { open(na.note, true); return; }
     if (b.id === "na-sum-add") {
       const d = na.data, n = na.note;
       b.disabled = true;
       try {
         const saved = await PP.notes.addSummary(n.id, d.summary, d.title);
-        // Auswertung auch zum ergänzten Text merken, sonst käme beim nächsten Öffnen alles doppelt
-        na.cache.set(saved.id + "|" + saved.title + "|" + saved.body, d);
         if (na.note === n) na.note = saved;
         d.sumDone = true;
+        remember(saved, d);   // gilt damit auch für den ergänzten Text
         if (na.data === d) render();
         toast("Zusammenfassung in die Notiz übernommen.");
       } catch (err) { b.disabled = false; toast(translateError(err), true); }
