@@ -155,6 +155,11 @@
         <input type="search" name="q" placeholder="🔎 Alles durchsuchen" aria-label="Alles durchsuchen" enterkeyhint="search">
       </form>
 
+      <div class="yr-banner" id="yr-banner" hidden>
+        <a href="#/rueckblick"><span aria-hidden="true">🎆</span><span><strong id="yr-banner-text"></strong><br><span class="small">Jahresrückblick ansehen</span></span></a>
+        <button type="button" class="icon-btn small" id="btn-yr-dismiss" aria-label="Hinweis schließen">✕</button>
+      </div>
+
       <section class="card today-box" id="today-box" hidden aria-label="Heute"></section>
 
       <div class="tiles-head">
@@ -468,6 +473,7 @@
       <input type="search" id="jn-search" class="jn-search" placeholder="Tagebuch durchsuchen" aria-label="Tagebuch durchsuchen" autocomplete="off">
       <div class="chips jn-filter" id="jn-filter"></div>
       <div id="jn-items"></div>
+      <p class="jn-year"><a href="#/rueckblick">🎆 Jahresrückblick ansehen</a></p>
      </div>
 
      <!-- ===== Essensplan ===== -->
@@ -548,6 +554,12 @@
       <div id="ra-sleep"></div>
       <div class="chips" id="ra-tabs"></div>
       <div id="ra-body"></div>
+     </div>
+
+     <!-- ===== Jahresrückblick ===== -->
+     <div id="view-yearreview" class="view" hidden>
+      <div class="yr-nav"><button type="button" class="icon-btn" id="btn-yr-prev" aria-label="Vorheriges Jahr">‹</button><strong id="yr-year"></strong><button type="button" class="icon-btn" id="btn-yr-next" aria-label="Nächstes Jahr">›</button></div>
+      <div id="yr-body"></div>
      </div>
 
      <!-- ===== Links ===== -->
@@ -2687,6 +2699,7 @@
   <script src="/js/fuel.js"></script>
   <script src="/js/radio.js"></script>
   <script src="/js/trips.js"></script>
+  <script src="/js/yearreview.js"></script>
   <script src="/js/links.js"></script>
   <script src="/js/books.js"></script>
   <script src="/js/fitness.js"></script>

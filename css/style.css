@@ -2350,3 +2350,23 @@ body.has-radio .news-undo { bottom: calc(86px + env(safe-area-inset-bottom)); }
 .ra-sleep { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
 .ra-sleep .chip { font-size: .8rem; padding: 6px 10px; }
 .na-at { margin: 0 0 4px; } .na-at .link { margin: 0; display: inline; }
+
+/* ---------- Jahresrückblick ---------- */
+.yr-banner { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 12px 14px; border-radius: var(--radius); background: #24324F; color: #fff; }
+.yr-banner a { flex: 1; display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; } .yr-banner a > span:first-child { font-size: 1.8rem; }
+.yr-banner .icon-btn { background: transparent; color: inherit; border-color: rgba(255, 255, 255, .4); }
+.yr-nav { display: flex; align-items: center; justify-content: center; gap: 18px; margin-bottom: 12px; font-size: 1.1rem; } .yr-nav .icon-btn:disabled { opacity: .3; }
+.yr-hero { background: #24324F; color: #fff; border-radius: var(--radius); padding: 24px 20px; margin-bottom: 12px; display: grid; }
+.yr-hero-l { opacity: .8; font-weight: 600; } .yr-hero-y { font-family: var(--font-head); font-size: 3.6rem; font-weight: 700; line-height: 1; color: #F3C969; margin-bottom: 18px; }
+.yr-hero p { margin: 14px 0 0; opacity: .9; }
+.yr-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 14px 10px; }
+.yr-facts div { display: grid; } .yr-facts strong { font-size: 1.5rem; line-height: 1.15; font-variant-numeric: tabular-nums; } .yr-facts span { font-size: .82rem; opacity: .8; }
+.yr-card { margin-bottom: 12px; } .yr-card h3 { margin-bottom: 12px; } .yr-card p { margin: 12px 0 0; } .yr-card p:empty { display: none; }
+.yr-mood { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; } .yr-mood > div { display: grid; justify-items: center; gap: 4px; }
+.yr-mood-e { height: 1.4em; font-size: .95rem; } .yr-mood-col { width: 100%; max-width: 22px; height: 80px; display: flex; align-items: flex-end; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
+.yr-mood-col span { width: 100%; border-radius: 6px 6px 0 0; } .yr-mood-m { font-size: .72rem; color: var(--muted); }
+.yr-covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 14px 10px; } .yr-cover { min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: .8rem; }
+.yr-cover .jm-cover { width: 100%; height: auto; aspect-ratio: 2 / 3; font-size: 2rem; } .yr-cover-t { font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.yr-list { margin: 0; padding: 0; list-style: none; } .yr-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); } .yr-list li:last-child { border-bottom: 0; } .yr-list .muted { flex-shrink: 0; }
+.yr-foot { margin: 14px 2px; } .jn-year { text-align: center; margin: 20px 0 0; } .jn-year a { color: var(--rose); font-weight: 600; }
+.yr-facts div { align-content: start; } .yr-facts strong { white-space: nowrap; font-size: 1.4rem; }
