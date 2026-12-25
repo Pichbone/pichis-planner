@@ -16,6 +16,8 @@
     { v: 4, emoji: "🙂", label: "Gut", color: "#6B9E4A" },
     { v: 5, emoji: "😄", label: "Super", color: "#2F5D50" }
   ];
+  // Gesehen und gelesen: Arten wie in der Medien-Suche
+  const MEDIA = { film: ["🎬", "Film"], serie: ["📺", "Serie"], buch: ["📖", "Buch"] };
   const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
   const WD = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
   const MAX_PX = 2000;   // Bilder werden auf diese Kantenlänge verkleinert
@@ -28,6 +30,9 @@
     query: "",
     editing: null,       // ID des Eintrags im Editor (null = neu)
     draftMood: null,
+    draftMedia: [],      // Filme, Serien, Bücher im Editor
+    mediaType: "film", found: [], findRun: 0,
+    onlyMedia: false,    // Liste nur mit Filmen & Co.
     dirty: false
   };
 
@@ -41,6 +46,12 @@
     return `${WD[d.getDay()]}, ${d.getDate()}. ${MONTHS[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? " " + d.getFullYear() : ""}`;
   }
   const moodOf = v => MOODS.find(m => m.v === v) || null;
+
+  const mediaOf = e => (Array.isArray(e && e.media) ? e.media.filter(m => m && m.title) : []);
+  const https = u => (/^https:\/\//i.test(u || "") ? u : "");
+  const mIcon = m => (MEDIA[m.type] || MEDIA.film)[0];
+  const stars = n => "★".repeat(n) + "☆".repeat(5 - n);
+  const cover = m => `<span class="jm-cover">${mIcon(m)}${https(m.image) ? `<img src="${escapeHtml(m.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}</span>`;
 
   function missingSql(err) {
     return /journal_|relation .*does not exist|Bucket not found/i.test((err && err.message) || "");
@@ -138,9 +149,10 @@
       <span class="jn-main">
         <span class="jn-top">
           ${m ? `<span class="jn-mood" title="${m.label}">${m.emoji}</span>` : ""}
-          <span class="jn-title">${escapeHtml(e.title || (m ? m.label : "Eintrag"))}</span>
+          <span class="jn-title">${escapeHtml(e.title || (m ? m.label : mediaOf(e).length ? "Gesehen & gelesen" : "Eintrag"))}</span>
         </span>
         ${text ? `<span class="jn-text">${escapeHtml(text)}</span>` : ""}
+        ${mediaOf(e).map(x => `<span class="jm-line">${cover(x)}<span class="jm-text"><strong>${escapeHtml(x.title)}</strong>${x.year ? ` <span class="muted small">${escapeHtml(x.year)}</span>` : ""}${x.rating ? `<span class="jm-stars" aria-label="${x.rating} von 5 Sternen">${stars(x.rating)}</span>` : ""}</span></span>`).join("")}
         ${imgs.length ? `<span class="jn-thumbs">${imgs.slice(0, 4).map(i => `<img data-path="${escapeHtml(i.path)}" alt="" loading="lazy">`).join("")}${imgs.length > 4 ? `<span class="jn-more">+${imgs.length - 4}</span>` : ""}</span>` : ""}
       </span>
     </button></li>`;
@@ -157,7 +169,11 @@
     $("#jn-chart").innerHTML = moodChart();
 
     const q = jn.query.trim().toLowerCase();
-    const list = jn.entries.filter(e => !q || (e.title + " " + e.body).toLowerCase().includes(q));
+    const nMedia = jn.entries.reduce((a, e) => a + mediaOf(e).length, 0);
+    if (!nMedia) jn.onlyMedia = false;
+    $("#jn-filter").innerHTML = nMedia ? `<button type="button" class="chip${jn.onlyMedia ? "" : " active"}" data-jn-only="0">Alle Einträge</button><button type="button" class="chip${jn.onlyMedia ? " active" : ""}" data-jn-only="1">🎬 Gesehen &amp; gelesen <span class="chip-count">${nMedia}</span></button>` : "";
+    const list = jn.entries.filter(e => (!jn.onlyMedia || mediaOf(e).length) &&
+      (!q || [e.title, e.body, ...mediaOf(e).map(m => m.title)].join(" ").toLowerCase().includes(q)));
     let html = "", month = "";
     for (const e of list) {
       const d = parseIso(e.entry_date);
@@ -195,10 +211,79 @@
     fillImages($("#jn-images"));
   }
 
+  // ---------- Filme, Serien, Bücher ----------
+  function renderDraftMedia() {
+    $("#jn-media").innerHTML = jn.draftMedia.map((m, i) => `<li class="jm-item">${cover(m)}
+        <span class="jm-text"><strong>${escapeHtml(m.title)}</strong><span class="muted small">${escapeHtml([(MEDIA[m.type] || MEDIA.film)[1], m.year, m.genre].filter(Boolean).join(" · "))}</span>
+          <span class="jm-rate" role="group" aria-label="Bewertung">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-jm-rate="${i}:${n}" aria-label="${n} von 5 Sternen" aria-pressed="${m.rating === n}">${n <= (m.rating || 0) ? "★" : "☆"}</button>`).join("")}</span></span>
+        <button type="button" class="icon-btn small" data-jm-del="${i}" aria-label="${escapeHtml(m.title)} entfernen">✕</button></li>`).join("");
+    $("#jm-types").innerHTML = Object.entries(MEDIA).map(([k, [ic, l]]) => `<button type="button" class="chip${jn.mediaType === k ? " active" : ""}" data-jm-type="${k}">${ic} ${l}</button>`).join("");
+    $("#form-jm").q.placeholder = { film: "Welchen Film hast du gesehen?", serie: "Welche Serie hast du gesehen?", buch: "Welches Buch hast du gelesen?" }[jn.mediaType];
+  }
+
+  function clearSearch() { jn.findRun++; jn.found = []; $("#form-jm").reset(); $("#jm-results").innerHTML = ""; }
+
+  function addMedia(m) {
+    if (jn.draftMedia.length >= 20) { toast("Mehr als 20 pro Eintrag gehen nicht.", true); return; }
+    if (!jn.draftMedia.some(x => x.type === m.type && x.title === m.title && x.year === m.year)) jn.draftMedia.push(m);
+    jn.dirty = true;
+    clearSearch();
+    renderDraftMedia();
+  }
+  const plain = title => ({ type: jn.mediaType, title: title.slice(0, 300), year: "", image: "", genre: "", url: "", rating: null });
+
+  $("#form-jm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const q = e.target.q.value.trim(), box = $("#jm-results"), type = jn.mediaType;
+    if (!q) return;
+    const run = ++jn.findRun;
+    e.target.q.blur();
+    box.innerHTML = `<p class="muted small">Wird gesucht …</p>`;
+    let note = "";
+    jn.found = [];
+    try {
+      const { data, error } = await sb.functions.invoke("media", { body: { action: "search", type, q } });
+      if (error) throw error;
+      if (run !== jn.findRun) return;
+      jn.found = (data.results || []).slice(0, 8);
+      note = jn.found.length ? `Daten von ${{ apple: "Apple", tmdb: "TMDB", google_books: "Google Books" }[data.source] || "der Suche"}` : "Nichts gefunden.";
+    } catch (err) {
+      console.warn("Mediensuche:", err);
+      if (run !== jn.findRun) return;
+      note = "Die Suche ist gerade nicht erreichbar.";
+    }
+    box.innerHTML = `<ul class="result-list">${jn.found.map((r, i) => `<li><button type="button" class="result" data-jm-pick="${i}">
+        ${https(r.image_url) ? `<img src="${escapeHtml(r.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="result-noimg">${MEDIA[type][0]}</span>`}
+        <span class="result-text"><span class="result-title">${escapeHtml(r.title)}</span>
+        <span class="result-sub">${escapeHtml([r.creator, (r.release_date || "").slice(0, 4), r.genre].filter(Boolean).join(" · "))}</span></span></button></li>`).join("")}</ul>
+      <p class="muted small">${note} <button type="button" class="link small" data-jm-plain>„${escapeHtml(q)}“ einfach so eintragen</button></p>`;
+  });
+
+  $("#jm-box").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const d = b.dataset;
+    if (d.jmType) { jn.mediaType = d.jmType; jn.findRun++; jn.found = []; $("#jm-results").innerHTML = ""; renderDraftMedia(); return; }
+    if (d.jmPick) {
+      const r = jn.found[+d.jmPick];
+      if (r) addMedia({ ...plain(r.title), year: (r.release_date || "").slice(0, 4), image: https(r.image_url).slice(0, 1000), genre: String(r.genre || "").slice(0, 80), url: https(r.url).slice(0, 1000) });
+      return;
+    }
+    if ("jmPlain" in d) { const t = $("#form-jm").q.value.trim(); if (t) addMedia(plain(t)); return; }
+    if (d.jmDel) { jn.draftMedia.splice(+d.jmDel, 1); jn.dirty = true; renderDraftMedia(); return; }
+    if (d.jmRate) {
+      const [i, n] = d.jmRate.split(":").map(Number), m = jn.draftMedia[i];
+      m.rating = m.rating === n ? null : n;
+      jn.dirty = true;
+      renderDraftMedia();
+    }
+  });
+
   function openEditor(id, preset = {}) {
     const e = id ? jn.entries.find(x => x.id === id) : null;
     jn.editing = e ? e.id : null;
     jn.draftMood = e ? e.mood : null;
+    jn.draftMedia = mediaOf(e).map(m => ({ ...m }));
     jn.dirty = false;
     const f = $("#form-jn");
     f.reset();
@@ -208,6 +293,8 @@
     $("#jn-sheet-title").textContent = e ? longDate(e.entry_date) : "Neuer Eintrag";
     $("#btn-jn-delete").hidden = !e;
     renderMoodPicker();
+    clearSearch();
+    renderDraftMedia();
     renderEditorImages();
     openSheet("sheet-jn");
     autoGrow();
@@ -221,7 +308,10 @@
 
   function formRow() {
     const f = $("#form-jn");
+    const cur = jn.entries.find(x => x.id === jn.editing);
     return {
+      // nur senden, wenn genutzt – läuft so auch vor dem SQL
+      ...(jn.draftMedia.length || mediaOf(cur).length ? { media: jn.draftMedia } : {}),
       entry_date: f.entry_date.value || todayIso(),
       title: f.title.value.trim(),
       body: f.body.value.replace(/\s+$/, ""),
@@ -230,14 +320,17 @@
   }
 
   async function save(allowEmpty = false) {
+    // Getippter, aber nicht ausgewählter Titel soll nicht verloren gehen
+    const typed = $("#form-jm").q.value.trim();
+    if (typed && !allowEmpty) addMedia(plain(typed));
     const row = formRow();
-    if (!allowEmpty && !row.title && !row.body.trim() && !row.mood && !imagesOf(jn.editing).length) {
-      throw new Error("Schreib etwas, wähle eine Stimmung oder füge ein Bild hinzu.");
+    if (!allowEmpty && !row.title && !row.body.trim() && !row.mood && !jn.draftMedia.length && !imagesOf(jn.editing).length) {
+      throw new Error("Schreib etwas, wähle eine Stimmung oder füge einen Film oder ein Bild hinzu.");
     }
     let res;
     if (jn.editing) res = await sb.from("journal_entries").update(row).eq("id", jn.editing).select().single();
     else res = await sb.from("journal_entries").insert({ ...row, user_id: me() }).select().single();
-    if (res.error) throw res.error;
+    if (res.error) throw /\bmedia\b/.test(res.error.message || "") ? new Error("Bitte zuerst das SQL „Tagebuch-Medien“ in Supabase ausführen.") : res.error;
     const i = jn.entries.findIndex(x => x.id === res.data.id);
     if (i >= 0) jn.entries[i] = res.data; else jn.entries.push(res.data);
     jn.entries.sort((a, b) => b.entry_date.localeCompare(a.entry_date) || String(b.created_at).localeCompare(String(a.created_at)));
@@ -442,6 +535,7 @@
   $("#view-journal").addEventListener("click", e => {
     const t = e.target.closest("button");
     if (!t) return;
+    if (t.dataset.jnOnly) { jn.onlyMedia = t.dataset.jnOnly === "1"; render(); return; }
     if (t.dataset.entry) { openEditor(t.dataset.entry); return; }
     if (t.id === "btn-jn-add") {
       const today = jn.entries.find(x => x.entry_date === todayIso());
@@ -490,6 +584,8 @@
     reset() {
       this.leave();
       jn.entries = [];
+      jn.draftMedia = []; jn.onlyMedia = false; clearSearch();
+      $("#jn-media").innerHTML = "";
       jn.images = new Map();
       jn.urls = new Map();
     }

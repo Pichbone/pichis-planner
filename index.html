@@ -465,6 +465,7 @@
       </form>
 
       <input type="search" id="jn-search" class="jn-search" placeholder="Tagebuch durchsuchen" aria-label="Tagebuch durchsuchen" autocomplete="off">
+      <div class="chips jn-filter" id="jn-filter"></div>
       <div id="jn-items"></div>
      </div>
 
@@ -1108,6 +1109,17 @@
       </div>
       <textarea name="body" maxlength="50000" placeholder="Was ist heute passiert? Was hat dich beschäftigt, gefreut, geärgert …" class="jn-body" aria-label="Text"></textarea>
     </form>
+
+    <div id="jm-box" class="jm-box">
+      <span class="field-label">Gesehen &amp; gelesen <span class="hint">(optional)</span></span>
+      <ul id="jn-media" class="jm-list"></ul>
+      <div class="chip-wrap" id="jm-types"></div>
+      <form id="form-jm" class="inline-form" autocomplete="off">
+        <input type="search" name="q" maxlength="200" aria-label="Titel suchen" enterkeyhint="search">
+        <button type="submit" class="btn btn-small">Suchen</button>
+      </form>
+      <div id="jm-results"></div>
+    </div>
 
     <ul class="jn-images" id="jn-images"></ul>
     <button type="button" class="btn btn-small" id="btn-jn-img">📷 Bild hinzufügen</button>

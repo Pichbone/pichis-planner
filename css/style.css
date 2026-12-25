@@ -2321,3 +2321,15 @@ body.has-radio .news-undo { bottom: calc(86px + env(safe-area-inset-bottom)); }
 .nu-scan-foot p { font-weight: 600; } .nu-scan-foot form { display: flex; gap: 8px; } .nu-scan-foot input { min-width: 0; }
 .nu-drink { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
 .nu-drink input { width: 20px; height: 20px; margin: 0; accent-color: var(--health); }
+
+/* ---------- Tagebuch: Filme, Serien, Bücher ---------- */
+.jm-box { margin: 16px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.jm-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } .jm-list:empty { display: none; }
+.jm-item { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--rose); background: var(--rose-soft); border-radius: 12px; }
+.jm-cover { position: relative; flex-shrink: 0; width: 40px; height: 58px; border-radius: 6px; overflow: hidden; background: var(--surface-2); display: grid; place-items: center; font-size: 1.2rem; }
+.jm-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.jm-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; font-size: .92rem; }
+.jm-line { display: flex; align-items: center; gap: 10px; margin-top: 4px; } .jm-line .jm-cover { width: 32px; height: 46px; }
+.jm-stars { color: #C98A00; letter-spacing: 1px; }
+.jm-rate { display: inline-flex; margin-left: -4px; } .jm-rate button { font-size: 1.35rem; line-height: 1; padding: 4px; border: 0; background: none; color: #C98A00; cursor: pointer; }
+.jn-filter { padding-top: 10px; } .jn-filter:empty { display: none; }
