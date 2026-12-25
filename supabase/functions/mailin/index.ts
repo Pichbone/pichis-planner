@@ -809,7 +809,7 @@ function cleanSubject(s) {
 
 // „Link“, „Links“, „Link: Titel“ oder „Link https://…“ → Rest; sonst null („Link zur Bank suchen“ bleibt eine Aufgabe)
 function linkRest(s) {
-  const m = String(s || "").match(/^links?\s*(?::\s*(.*)|(https?:\/\/.*))?$/i);
+  const m = String(s || "").match(/^links?\s*(?::\s*(.*)|((?:https?:\/\/|www\.).*))?$/i);
   return m ? (m[1] || m[2] || "").trim() : null;
 }
 
@@ -1056,11 +1056,14 @@ async function makeLink(admin, ctx, mail, subject) {
   const lines0 = String(mail.text || "").split("\n");
   const stop = lines0.findIndex((l) => STOP_LINE.test(l.trim()));
   const text = (stop >= 0 ? lines0.slice(0, stop) : lines0).join("\n");
+  // Auch ohne https:// („www.heise.de/news“, „heise.de/news“), aber keine Mailadressen
+  const BARE = /(?<![\w@.\/-])(?:www\.)?(?:[a-z0-9-]+\.)+(?:de|com|net|org|eu|app|io|info|tv|me|shop|online|at|ch|uk|fr|it|nl|news|blog|dev|ai|be)(?![\w@.-]*@)(?![a-z0-9-])(?:[\/?#][^\s<>"]*)?/gi;
   let found = [...(subject.match(RE) || []), ...(text.match(RE) || [])];
+  if (!found.length) found = [...(subject.match(BARE) || []), ...(text.match(BARE) || [])].map((x) => "https://" + x);
   if (!found.length) found = (mail.hrefs || []).slice(0, 1);
   const urls = [...new Set(found.map(cleanUrl).filter(Boolean))].slice(0, 10);
-  if (!urls.length) throw new UserError("In der Mail steht keine Internetadresse (https://…).");
-  const title = urls.length === 1 ? trimText(subject.replace(RE, "").trim(), 300) : "";
+  if (!urls.length) throw new UserError("In der Mail steht keine Internetadresse.");
+  const title = urls.length === 1 ? trimText(subject.replace(RE, "").replace(BARE, "").trim(), 300) : "";
   const site = (u) => new URL(u).hostname.replace(/^www\./, "");
 
   const { data: have, error: e0 } = await admin.from("links").select("id, url").eq("user_id", userId).in("url", urls);
@@ -1075,7 +1078,9 @@ async function makeLink(admin, ctx, mail, subject) {
     if (error) throw error;
   }
   const name = title || (urls.length === 1 ? site(urls[0]) : `${urls.length} Links`);
-  return { feedback: { subject: `🔖 Link gespeichert: ${name}`, lines: [`🔖 ${name}`, ...(fresh.length ? [] : ["Schon vorhanden, steht wieder unter „Ungelesen“."])] }, id: null, title: name, summary: "" };
+  // In der Antwort nur der Name der Seite ohne Endung: Adressen blockiert der Spamfilter
+  const plain = title || (urls.length === 1 ? site(urls[0]).split(".").slice(0, -1).join(" ") : name);
+  return { feedback: { subject: `🔖 Link gespeichert: ${plain}`, lines: [`🔖 ${plain}`, "", fresh.length ? "Steht jetzt in der App unter „Links“ bei „Ungelesen“." : "War schon vorhanden und steht wieder unter „Links“ bei „Ungelesen“."] }, id: null, title: name, summary: "" };
 }
 
 // ---------------------------------------------------------------------
@@ -1185,7 +1190,7 @@ async function smtpSend(host: string, port: number, user: string, pass: string,
 // Links weglassen: Stratos Spamfilter lehnt Mails mit bestimmten Adressen ab
 const LINK_TEXT_RE = /(?:https?|webcals?):\/\/[^\s<>"]+|\bwww\.[^\s<>"]+|(?:[\w.+-]+@)?\b(?:[a-z0-9-]+\.)+(?:de|com|net|org|eu|app|io|info|tv|me|shop|online|at|ch)\b(?:\/[^\s<>"]*)?/gi;
 function stripLinksText(s: string) {
-  return s.replace(LINK_TEXT_RE, "[Link entfernt]");
+  return s.replace(LINK_TEXT_RE, "[Link siehe App]");
 }
 
 // Automatische Mails (Abwesenheit, Newsletter, Unzustellbar) nie beantworten
