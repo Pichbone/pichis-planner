@@ -41,13 +41,17 @@
   }
   function hint(err) {
     const m = (err && err.message) || "";
+    if (/health_drinks|meal_id|relationship/.test(m)) return "Bitte zuerst das SQL „Getränke und Kalorien“ in Supabase ausführen.";
     return /health_meals|health_goals|does not exist|schema cache/.test(m) ? "Bitte zuerst das SQL für das Ernährungstagebuch in Supabase ausführen." : translateError(err);
   }
+
+  const COLS = "*, health_drinks(id, ml, water_ml, created_at)";
+  const drinkOf = x => (Array.isArray(x.health_drinks) ? x.health_drinks[0] : x.health_drinks) || null;
 
   // ---------- Daten ----------
   async function load() {
     const [m, g] = await Promise.all([
-      sb.from("health_meals").select("*").eq("user_id", me()).gte("day", addDays(today(), -DAYS)).order("created_at"),
+      sb.from("health_meals").select(COLS).eq("user_id", me()).gte("day", addDays(today(), -DAYS)).order("created_at"),
       sb.from("health_goals").select("kcal_goal").eq("user_id", me()).maybeSingle()
     ]);
     if (m.error) throw m.error;
@@ -71,8 +75,17 @@
   // base* = Werte zur Ausgangsmenge; ändert man die Gramm, wird umgerechnet
   function item(x) {
     const it = { name: x.name || "", portion: x.portion || "", grams: x.grams || null, kcal: x.kcal ?? null, protein: x.protein ?? null, carbs: x.carbs ?? null, fat: x.fat ?? null };
+    // factor = Anteil fürs Trinkziel (null = kein Getränk), drink = soll dort mitzählen
+    it.factor = x.factor ?? null;
+    it.drink = x.drink ?? it.factor != null;
     it.base = { grams: it.grams, kcal: it.kcal, protein: it.protein, carbs: it.carbs, fat: it.fat };
     return it;
+  }
+
+  // Gespeicherten Eintrag zum Ändern oder Wiederholen übernehmen
+  function fromRow(x) {
+    const d = drinkOf(x);
+    return item({ ...x, grams: x.grams == null ? null : Number(x.grams), ...(d ? { factor: d.ml ? d.water_ml / d.ml : 0.9, drink: true } : x.source === "getraenk" || x.source === "manuell" ? { factor: 0.9, drink: false } : {}) });
   }
 
   async function propose(label, job) {
@@ -120,7 +133,7 @@
       const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
       let p = null;
       try {
-        const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}?fields=product_name,product_name_de,brands,product_quantity,serving_quantity,nutriments`, { signal: ctl.signal });
+        const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}?fields=product_name,product_name_de,brands,quantity,categories_tags,product_quantity,serving_quantity,nutriments`, { signal: ctl.signal });
         if (res.status !== 404) {
           if (!res.ok) throw new Error();
           const j = await res.json();
@@ -134,7 +147,11 @@
       const kcal = get("energy-kcal_100g") ?? (kj != null ? kj / 4.184 : null);
       const name = p ? [String(p.brands || "").split(",")[0].trim(), String(p.product_name_de || p.product_name || "").trim()].filter(Boolean).join(" ") : "";
       if (kcal == null || kcal > 1000 || !name) throw new Error(p && name ? `Zu „${name.slice(0, 60)}“ sind keine Kalorien hinterlegt. Fotografiere am besten die Nährwerttabelle.` : "Dieses Produkt ist nicht in der Datenbank. Fotografiere am besten die Nährwerttabelle.");
-      const it = item({ name: name.slice(0, 120), grams: 100, kcal, protein: get("proteins_100g"), carbs: get("carbohydrates_100g"), fat: get("fat_100g") });
+      // Getränk? Nur flüssige Packungen (nicht Kaffeebohnen oder Pulver)
+      const tags = Array.isArray(p.categories_tags) ? p.categories_tags : [], alc = get("alcohol_100g") || 0;
+      const liquid = /\d\s*(ml|cl|l|liter)\b/i.test(p.quantity || "") && tags.some(t => /^en:(beverages|milks|waters)$/.test(t));
+      const factor = !liquid ? null : tags.includes("en:waters") ? 1 : alc >= 20 ? 0 : alc >= 8 ? 0.2 : alc >= 1.5 ? 0.6 : 0.9;
+      const it = item({ factor, name: name.slice(0, 120), grams: 100, kcal, protein: get("proteins_100g"), carbs: get("carbohydrates_100g"), fat: get("fat_100g") });
       const pack = Number(p.product_quantity) || 0, serving = Number(p.serving_quantity) || 0;
       it.sizes = [[100, "100 g/ml"], ...(serving > 0 && serving < 2000 ? [[serving, `1 Portion (${int(serving)})`]] : []), ...(pack > 0 && pack <= 3000 ? [[pack, `Ganze Packung (${int(pack)})`]] : [])]
         .filter((s, i, a) => a.findIndex(x => x[0] === s[0]) === i);
@@ -156,21 +173,35 @@
     if (!items.length) { toast("Bitte ein Gericht eintragen.", true); return; }
     if (items.some(it => !it.name.trim())) { toast("Bitte überall einen Namen eintragen.", true); return; }
     if (items.some(it => it.kcal == null || it.kcal > 10000)) { toast("Bitte die Kalorien prüfen.", true); return; }
+    if (items.some(it => it.drink && !(it.grams >= 1 && it.grams <= 5000))) { toast("Bitte beim Getränk die Menge in ml eintragen.", true); return; }
     const rows = items.map(it => ({
-      day: nu.day, meal: nu.meal, name: it.name.trim().slice(0, 120), grams: it.grams ? Math.min(99999, r1(it.grams)) : null, kcal: Math.round(it.kcal),
+      id: d.editId || crypto.randomUUID(), day: nu.day, meal: nu.meal, name: it.name.trim().slice(0, 120), grams: it.grams ? Math.min(99999, r1(it.grams)) : null, kcal: Math.round(it.kcal),
       protein: r1(it.protein), carbs: r1(it.carbs), fat: r1(it.fat), source: d.source
     }));
     const btn = $("#btn-nu-save");
     btn.disabled = true;
-    const q = d.editId ? sb.from("health_meals").update(rows[0]).eq("id", d.editId) : sb.from("health_meals").insert(rows);
-    const { data, error } = await q.select();
+    const { id: _id, ...patch } = rows[0];
+    const old = d.editId ? nu.rows.find(x => x.id === d.editId) : null, oldDrink = old && drinkOf(old);
+    const { data, error } = await (d.editId ? sb.from("health_meals").update(patch).eq("id", d.editId) : sb.from("health_meals").insert(rows)).select();
     if (error) { btn.disabled = false; toast(hint(error), true); return; }
+    // Getränke zählen zusätzlich zum Trinkziel
+    const drinks = items.map((it, i) => it.drink ? { meal_id: rows[i].id, day: rows[i].day, name: rows[i].name.slice(0, 80), ml: Math.round(it.grams), water_ml: Math.round(it.grams * it.factor) } : null).filter(Boolean);
+    let res = { data: [], error: null };
+    if (oldDrink && drinks.length) drinks[0].created_at = oldDrink.created_at;   // Uhrzeit behalten
+    if (drinks.length) res = await sb.from("health_drinks").insert(drinks).select("id, meal_id, ml, water_ml, created_at");
+    if (oldDrink && !res.error) { const del = await sb.from("health_drinks").delete().eq("id", oldDrink.id); if (del.error) res = del; }
+    if (res.error) {
+      // nichts Halbes stehen lassen
+      if (!d.editId) await sb.from("health_meals").delete().in("id", rows.map(r => r.id));
+      btn.disabled = false; toast(hint(res.error), true); return;
+    }
+    data.forEach(x => { x.health_drinks = drinks.length ? res.data.filter(y => y.meal_id === x.id) : []; });
     const ids = new Set(data.map(x => x.id));
     nu.rows = [...nu.rows.filter(x => !ids.has(x.id)), ...data].sort((a, b) => a.created_at.localeCompare(b.created_at));
     nu.draft = null;
     toast(d.editId ? "Geändert." : `${int(sum(data))} kcal eingetragen.`);
     render();
-    if (PP.modules.health) PP.modules.health.refreshTile();
+    if (drinks.length || oldDrink) PP.drinksChanged(); else PP.modules.health.refreshTile();
   }
 
   // ---------- Darstellung ----------
@@ -189,6 +220,7 @@
         ${it.portion ? `<span class="muted small">${escapeHtml(it.portion)}</span>` : ""}
         <div class="nu-item-nums"><label><input type="text" inputmode="decimal" data-nu-f="grams" value="${it.grams ? String(r1(it.grams)).replace(".", ",") : ""}" placeholder="–"> g/ml</label>
           <label><input type="text" inputmode="numeric" data-nu-f="kcal" value="${it.kcal == null ? "" : Math.round(it.kcal)}" placeholder="?"> kcal</label></div>
+        ${it.factor != null ? `<label class="nu-drink"><input type="checkbox" data-nu-f="drink" ${it.drink ? "checked" : ""}><span>💧 Zählt auch zum Trinkziel</span></label>` : ""}
         ${it.sizes ? `<div class="nu-sizes">${it.sizes.map(([g, l]) => `<button type="button" class="chip" data-nu-size="${g}">${escapeHtml(l)}</button>`).join("")}</div>` : ""}
       </div>`).join("")}
       ${d.items.length > 1 ? `<p class="nu-sum">Zusammen <strong id="nu-draft-sum">${int(sum(d.items))}</strong> kcal</p>` : ""}
@@ -251,7 +283,7 @@
       ${rec.length && !nu.draft && !nu.busy ? `<h4 class="cal-sub">Zuletzt gegessen</h4><div class="chips nu-recent">${rec.map(x => `<button type="button" class="chip" data-nu-again="${x.id}">${escapeHtml(x.name.length > 28 ? x.name.slice(0, 27) + "…" : x.name)} <span class="muted small">${int(x.kcal)}</span></button>`).join("")}</div>` : ""}
 
       ${MEALS.map(([k, l]) => { const m = list.filter(x => x.meal === k); return m.length ? `<h4 class="cal-sub nu-meal-h"><span>${l}</span><span>${int(sum(m))} kcal</span></h4><ul class="hl-list">${m.map(x => `<li>
-          <button type="button" class="nu-entry" data-nu-edit="${x.id}"><span class="hl-l-name">${escapeHtml(x.name)}</span><span class="muted small">${x.grams ? int(x.grams) + " g/ml · " : ""}${int(x.kcal)} kcal</span></button></li>`).join("")}</ul>` : ""; }).join("")}
+          <button type="button" class="nu-entry" data-nu-edit="${x.id}"><span class="hl-l-name">${drinkOf(x) ? "💧 " : ""}${escapeHtml(x.name)}</span><span class="muted small">${x.grams ? int(x.grams) + " g/ml · " : ""}${int(x.kcal)} kcal</span></button></li>`).join("")}</ul>` : ""; }).join("")}
       ${weekHtml()}
       <details class="hl-settings nu-settings"${nu.openGoal ? " open" : ""}><summary>⚙️ Kalorienziel</summary>
         <form id="form-nu-goal" class="form" autocomplete="off">
@@ -273,6 +305,7 @@
     const row = e.target.closest("[data-nu-i]"), f = e.target.dataset.nuF;
     if (!row || !f || !nu.draft) return;
     const it = nu.draft.items[+row.dataset.nuI];
+    if (f === "drink") it.drink = e.target.checked;
     if (f === "name") it.name = e.target.value;
     if (f === "kcal") { it.kcal = num(e.target.value); it.base = { grams: it.grams, kcal: it.kcal, protein: it.protein, carbs: it.carbs, fat: it.fat }; }
     if (f === "grams") {
@@ -300,14 +333,14 @@
     if (d.nuSize) { scaleItem(nu.draft.items[+b.closest("[data-nu-i]").dataset.nuI], +d.nuSize); render(); return; }
     if (d.nuAgain) {
       const x = nu.rows.find(r => r.id === d.nuAgain);
-      if (x) { nu.draft = { items: [item(x)], source: x.source }; render(); }
+      if (x) { nu.draft = { items: [fromRow(x)], source: x.source }; render(); }
       return;
     }
     if (d.nuEdit) {
       const x = nu.rows.find(r => r.id === d.nuEdit);
       if (!x || nu.busy) return;
       nu.meal = x.meal;
-      nu.draft = { items: [item(x)], source: x.source, editId: x.id };
+      nu.draft = { items: [fromRow(x)], source: x.source, editId: x.id };
       render();
       $("#nu-draft").scrollIntoView({ behavior: "smooth", block: "center" });
       return;
@@ -315,11 +348,11 @@
     if (b.id === "btn-nu-goal") { nu.openGoal = true; render(); $("#form-nu-goal").scrollIntoView({ behavior: "smooth", block: "center" }); $("#form-nu-goal").goal.focus({ preventScroll: true }); return; }
     if (b.id === "btn-nu-photo") { photo.click(); return; }
     if (b.id === "btn-nu-scan") { openScanner(); return; }
-    if (b.id === "btn-nu-manual") { nu.draft = { items: [item({ name: nu.text.trim().slice(0, 120) })], source: "manuell" }; render(); return; }
+    if (b.id === "btn-nu-manual") { nu.draft = { items: [item({ name: nu.text.trim().slice(0, 120), factor: 0.9, drink: false })], source: "manuell" }; render(); return; }
     if (b.id === "btn-nu-cancel") { nu.draft = null; render(); return; }
     if (b.id === "btn-nu-save") { saveDraft(); return; }
     if (b.id === "btn-nu-delete") {
-      const id = nu.draft.editId;
+      const id = nu.draft.editId, hadDrink = drinkOf(nu.rows.find(x => x.id === id) || {});
       b.disabled = true;
       const { error } = await sb.from("health_meals").delete().eq("id", id);
       if (error) { b.disabled = false; toast(hint(error), true); return; }
@@ -327,7 +360,7 @@
       nu.draft = null;
       toast("Gelöscht.");
       render();
-      if (PP.modules.health) PP.modules.health.refreshTile();
+      if (hadDrink) PP.drinksChanged(); else PP.modules.health.refreshTile();
     }
   });
 
@@ -438,6 +471,14 @@
       nu.lastDay = today();
       reload();
     },
+    // Vom Trinkziel: Getränk mit Kalorien eintragen, liefert die Kennung für die Verknüpfung
+    async addDrinkMeal({ day, name, ml, kcal }) {
+      const id = crypto.randomUUID();
+      const { error } = await sb.from("health_meals").insert({ id, day, meal: "snack", name, grams: ml, kcal: Math.round(kcal), source: "getraenk" });
+      if (error) throw error;
+      return id;
+    },
+    changed: reload,
     async todayKcal() {
       const { data, error } = await sb.from("health_meals").select("kcal").eq("user_id", me()).eq("day", today());
       return error || !data ? null : sum(data);

@@ -563,10 +563,11 @@ const DRINK_TOOL = {
       icon: { type: "string", description: "Ein passendes Emoji, z. B. ☕ 🍺 🧃 🥛 🍵 🥤 🍷." },
       ml: { type: "integer", description: "Getrunkene Menge in ml. Steht keine Menge da, eine übliche Portion (Tasse ≈ 200, Glas ≈ 250, Flasche Bier ≈ 330 oder 500)." },
       factor: { type: "number", description: "Anteil der Menge, der zur täglichen Flüssigkeitszufuhr zählt (0 bis 1). Wasser/Tee 1.0, Kaffee 0.95, Milch 0.9, Saft 0.88, Schorle 0.95, Limo 0.9, Smoothie 0.8, Bier 0.6, Radler 0.8, Wein 0.2, Schnaps 0." },
+      kcal: { type: "integer", description: "Kalorien (kcal) für die ganze Menge. Wasser, schwarzer Kaffee, ungesüßter Tee und Zero-Getränke: 0." },
       note: { type: "string", description: "Höchstens ein kurzer Satz, z. B. „Alkohol entzieht Wasser – zählt nur teilweise“. Sonst leer." },
       is_drink: { type: "boolean", description: "false, wenn es kein Getränk ist." },
     },
-    required: ["name", "icon", "ml", "factor", "note", "is_drink"],
+    required: ["name", "icon", "ml", "factor", "kcal", "note", "is_drink"],
   },
 };
 
@@ -576,7 +577,7 @@ async function drink(body) {
   const data = await claude({
     model: body.model,
     max_tokens: 400,
-    system: `Du schätzt für ein Trink-Tagebuch, wie viel Flüssigkeit ein Getränk liefert. Antworte auf Deutsch und ausschließlich über das Werkzeug "getraenk".
+    system: `Du schätzt für ein Trink-Tagebuch, wie viel Flüssigkeit und wie viele Kalorien ein Getränk liefert. Antworte auf Deutsch und ausschließlich über das Werkzeug "getraenk".
 Mengenangaben des Nutzers haben Vorrang (z. B. „0,5“ = 500 ml, „großer“ Becher ≈ 400 ml). Alkoholische Getränke zählen nur teilweise, stark alkoholische gar nicht.`,
     tools: [DRINK_TOOL],
     tool_choice: { type: "tool", name: "getraenk" },
@@ -589,7 +590,9 @@ Mengenangaben des Nutzers haben Vorrang (z. B. „0,5“ = 500 ml, „großer“
   let factor = Number(String(r.factor ?? "").replace(",", "."));
   if (!Number.isFinite(factor)) factor = 0.9;
   factor = Math.max(0, Math.min(1, Math.round(factor * 100) / 100));
-  return { name: clip(r.name, 60) || text.slice(0, 60), icon: clip(r.icon, 8) || "🥤", ml, factor, water_ml: Math.round(ml * factor), note: clip(r.note, 160) };
+  const k = r.kcal == null || r.kcal === "" ? NaN : Number(String(r.kcal).replace(",", "."));
+  const kcal = Number.isFinite(k) && k >= 0 ? Math.min(5000, Math.round(k)) : null;
+  return { name: clip(r.name, 60) || text.slice(0, 60), icon: clip(r.icon, 8) || "🥤", ml, factor, water_ml: Math.round(ml * factor), kcal, note: clip(r.note, 160) };
 }
 
 // ---------------------------------------------------------------------
@@ -950,8 +953,10 @@ const MEAL_TOOL = {
             protein: { type: "number", description: "Eiweiß in g für diese Menge" },
             carbs: { type: "number", description: "Kohlenhydrate in g für diese Menge" },
             fat: { type: "number", description: "Fett in g für diese Menge" },
+            is_drink: { type: "boolean", description: "true nur bei Getränken (nicht bei Suppen, Soßen, Joghurt). Getränke immer als eigenen Bestandteil aufführen." },
+            water_factor: { type: "number", description: "Nur bei Getränken: Anteil, der zur Flüssigkeitszufuhr zählt (0 bis 1). Wasser/Tee 1.0, Kaffee 0.95, Milchkaffee/Milch 0.9, Saft 0.88, Schorle 0.95, Limo/Energydrink 0.9, Bier 0.6, Radler 0.8, Wein 0.2, Schnaps 0." },
           },
-          required: ["name", "portion", "grams", "kcal", "protein", "carbs", "fat"],
+          required: ["name", "portion", "grams", "kcal", "protein", "carbs", "fat", "is_drink"],
         },
       },
       confidence: { type: "string", enum: ["hoch", "mittel", "gering"] },
@@ -990,6 +995,7 @@ Antworte auf Deutsch und ausschließlich über das Werkzeug "mahlzeit".`,
   const items = (Array.isArray(r.items) ? r.items : []).slice(0, 10).map((x) => ({
     name: clip(x && x.name, 120), portion: clip(x && x.portion, 120), grams: n(x && x.grams, 5000) || null,
     kcal: n(x && x.kcal, 8000), protein: n(x && x.protein, 500), carbs: n(x && x.carbs, 1000), fat: n(x && x.fat, 500),
+    factor: x && x.is_drink === true ? (Number.isFinite(Number(x.water_factor ?? 0.9)) ? Math.max(0, Math.min(1, Math.round(Number(x.water_factor ?? 0.9) * 100) / 100)) : 0.9) : null,
   })).filter((x) => x.name && x.kcal != null);
   if (!items.length) throw new UserError("Die KI konnte keine Kalorien schätzen. Beschreib das Gericht bitte etwas genauer.", 502);
   return { items, confidence: ["hoch", "mittel", "gering"].includes(r.confidence) ? r.confidence : "mittel", note: clip(r.note, 240) };

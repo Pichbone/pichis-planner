@@ -12,12 +12,12 @@
 
   // Feste Schnellknöpfe (Anteil, der fürs Trinkziel zählt)
   const BUILTIN = [
-    { key: "w250", icon: "💧", name: "Wasser", ml: 250, factor: 1 },
-    { key: "w500", icon: "💧", name: "Wasser", ml: 500, factor: 1 },
-    { key: "kaffee", icon: "☕", name: "Kaffee", ml: 200, factor: 0.95 },
-    { key: "tee", icon: "🍵", name: "Tee", ml: 250, factor: 1 },
-    { key: "schorle", icon: "🧃", name: "Saftschorle", ml: 300, factor: 0.95 },
-    { key: "milch", icon: "🥛", name: "Milch", ml: 200, factor: 0.9 }
+    { key: "w250", icon: "💧", name: "Wasser", ml: 250, factor: 1, kcal: 0 },
+    { key: "w500", icon: "💧", name: "Wasser", ml: 500, factor: 1, kcal: 0 },
+    { key: "kaffee", icon: "☕", name: "Kaffee", ml: 200, factor: 0.95, kcal: 0 },
+    { key: "tee", icon: "🍵", name: "Tee", ml: 250, factor: 1, kcal: 0 },
+    { key: "schorle", icon: "🧃", name: "Saftschorle", ml: 300, factor: 0.95, kcal: 72 },
+    { key: "milch", icon: "🥛", name: "Milch", ml: 200, factor: 0.9, kcal: 94 }
   ];
 
   const hl = {
@@ -37,14 +37,16 @@
 
   function sqlHint(err) {
     const m = (err && err.message) || "";
-    return /health_|water_|weight_goal|does not exist|schema cache/.test(m) ? "Bitte zuerst das SQL aus Schritt 44 in Supabase ausführen." : translateError(err);
+    return /health_|water_|weight_goal|does not exist|schema cache/.test(m) ? (/meal|kcal|relationship/.test(m) ? "Bitte zuerst das SQL „Getränke und Kalorien“ in Supabase ausführen." : "Bitte zuerst das SQL aus Schritt 44 in Supabase ausführen.") : translateError(err);
   }
+
+  const DRINK_COLS = "*, health_meals(kcal)";
 
   // ---------- Daten ----------
   async function loadAll() {
     const from = addDays(today(), -6);
     const [dr, pr, wg] = await Promise.all([
-      sb.from("health_drinks").select("*").eq("user_id", me()).gte("day", from).order("created_at", { ascending: false }),
+      sb.from("health_drinks").select(DRINK_COLS).eq("user_id", me()).gte("day", from).order("created_at", { ascending: false }),
       sb.from("health_drink_presets").select("*").eq("user_id", me()).order("created_at"),
       sb.from("health_weight").select("*").eq("user_id", me()).order("day", { ascending: false }).limit(400)
     ]);
@@ -66,26 +68,47 @@
     if (hl.busy) return;
     hl.busy = true;
     const row = { day: today(), name: p.name.slice(0, 80), ml: Math.round(p.ml), water_ml: Math.round(p.ml * p.factor) };
-    const { data, error } = await sb.from("health_drinks").insert(row).select().single();
+    let data, error, unknown = false;
+    try {
+      let kcal = p.kcal;
+      if (kcal == null) {   // älterer eigener Schnellknopf: Kalorien einmal schätzen und merken
+        try { kcal = (await drinkInfo(`${p.name}, ${p.ml} ml`)).kcal; } catch (err) { console.warn("Kalorien:", err); }
+        if (kcal == null) unknown = true;
+        else if (p.key) {
+          const pre = hl.presets.find(x => x.id === p.key);
+          if (pre) { pre.kcal = kcal; await sb.from("health_drink_presets").update({ kcal }).eq("id", pre.id); }
+        }
+      }
+      // Getränke mit Kalorien stehen auch im Ernährungstagebuch
+      if (kcal >= 5) row.meal_id = await PP.nutrition.addDrinkMeal({ day: row.day, name: row.name, ml: row.ml, kcal });
+      ({ data, error } = await sb.from("health_drinks").insert(row).select(DRINK_COLS).single());
+      if (error && row.meal_id) await sb.from("health_meals").delete().eq("id", row.meal_id);
+    } catch (err) { error = err; }
     hl.busy = false;
     if (error) { toast(sqlHint(error), true); return; }
+    if (row.meal_id) PP.nutrition.changed();
+    if (unknown) toast("Getränk eingetragen. Die Kalorien konnten nicht geschätzt werden.", true);
     hl.drinks.unshift(data); hl.week.unshift(data);
     const had = sumWater(hl.drinks);
     if (had >= goal() && had - data.water_ml < goal()) toast(`🎉 Tagesziel geschafft: ${liters(had)} Liter!`);
     render(); refreshTile();
   }
 
+  async function drinkInfo(text) {
+    const { data, error } = await sb.functions.invoke("assist", { body: { action: "drink", text } });
+    if (error) {
+      let msg = error.message;
+      try { const j = await error.context.json(); msg = j.error || msg; } catch { /* egal */ }
+      throw new Error(msg);
+    }
+    return data;
+  }
+
   async function askAi(text) {
     const box = $("#hl-ai");
     box.innerHTML = `<p class="muted small">✨ KI schätzt das Getränk …</p>`;
     try {
-      const { data, error } = await sb.functions.invoke("assist", { body: { action: "drink", text } });
-      if (error) {
-        let msg = error.message;
-        try { const j = await error.context.json(); msg = j.error || msg; } catch { /* egal */ }
-        throw new Error(msg);
-      }
-      hl.ai = data;
+      hl.ai = await drinkInfo(text);
       renderAi();
     } catch (err) {
       hl.ai = null;
@@ -99,7 +122,7 @@
     if (!a) { box.innerHTML = ""; return; }
     box.innerHTML = `<div class="hl-ai-card">
       <div class="hl-ai-head"><span class="hl-ai-icon">${escapeHtml(a.icon)}</span>
-        <span><strong>${escapeHtml(a.name)}</strong><br><span class="muted small">${a.ml} ml · zählt ${Math.round(a.factor * 100)} % = <strong>${a.water_ml} ml</strong></span></span></div>
+        <span><strong>${escapeHtml(a.name)}</strong><br><span class="muted small">${a.ml} ml · zählt ${Math.round(a.factor * 100)} % = <strong>${a.water_ml} ml</strong>${a.kcal != null ? ` · ${a.kcal} kcal` : ""}</span></span></div>
       ${a.note ? `<p class="muted small">${escapeHtml(a.note)}</p>` : ""}
       <div class="hl-ai-row">
         <label class="small">Menge <input type="text" inputmode="numeric" id="hl-ai-ml" value="${a.ml}"> ml</label>
@@ -112,7 +135,7 @@
 
   // ---------- Anzeige ----------
   function presetList() {
-    return [...BUILTIN.map(b => ({ ...b, builtin: true })), ...hl.presets.map(p => ({ key: p.id, icon: p.icon, name: p.name, ml: p.ml, factor: +p.factor }))];
+    return [...BUILTIN.map(b => ({ ...b, builtin: true })), ...hl.presets.map(p => ({ key: p.id, icon: p.icon, name: p.name, ml: p.ml, factor: +p.factor, kcal: p.kcal ?? null }))];
   }
 
   function weekBars() {
@@ -174,7 +197,7 @@
         </div>
         <div class="hl-progress"><span style="width:${pct}%"></span></div>
         <div class="hl-presets">${presets.map(x => `<button type="button" class="hl-preset" data-hl-preset="${x.key}">
-            <span class="hl-p-icon">${escapeHtml(x.icon)}</span><span class="hl-p-name">${escapeHtml(x.name)}</span><span class="hl-p-ml">${x.ml} ml</span>
+            <span class="hl-p-icon">${escapeHtml(x.icon)}</span><span class="hl-p-name">${escapeHtml(x.name)}</span><span class="hl-p-ml">${x.ml} ml${x.kcal >= 5 ? ` · ${x.kcal} kcal` : ""}</span>
             ${hl.editPresets && !x.builtin ? `<span class="hl-p-del" data-hl-del-preset="${x.key}" aria-label="Schnellknopf entfernen">✕</span>` : ""}
           </button>`).join("")}</div>
         ${hl.presets.length ? `<p class="small"><button type="button" class="link" id="btn-hl-edit-presets">${hl.editPresets ? "Fertig" : "Eigene Knöpfe bearbeiten"}</button></p>` : ""}
@@ -186,7 +209,7 @@
         ${hl.drinks.length ? `<h4 class="cal-sub">Heute</h4><ul class="hl-list">${hl.drinks.map(d => `<li>
             <span>${new Date(d.created_at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</span>
             <span class="hl-l-name">${escapeHtml(d.name)}</span>
-            <span class="muted small">${d.ml} ml${d.water_ml !== d.ml ? ` → ${d.water_ml}` : ""}</span>
+            <span class="muted small">${d.ml} ml${d.water_ml !== d.ml ? ` → ${d.water_ml}` : ""}${d.health_meals ? ` · ${d.health_meals.kcal} kcal` : ""}</span>
             <button type="button" class="icon-btn small" data-hl-del-drink="${d.id}" aria-label="Löschen">✕</button></li>`).join("")}</ul>` : ""}
         <h4 class="cal-sub">Letzte 7 Tage</h4>
         ${weekBars()}
@@ -262,19 +285,22 @@
       const ml = Math.round(num($("#hl-ai-ml").value) || a.ml);
       if (ml < 1 || ml > 5000) { toast("Die Menge passt nicht.", true); return; }
       const keep = $("#hl-ai-keep").checked;
+      const kcal = a.kcal == null ? null : Math.round(a.kcal * ml / a.ml);
       hl.ai = null;
       if (keep && !presetList().some(x => x.name.toLowerCase() === a.name.toLowerCase() && x.ml === ml)) {
-        const { data, error } = await sb.from("health_drink_presets").insert({ name: a.name.slice(0, 60), icon: a.icon || "🥤", ml, factor: a.factor }).select().single();
+        const { data, error } = await sb.from("health_drink_presets").insert({ name: a.name.slice(0, 60), icon: a.icon || "🥤", ml, factor: a.factor, kcal }).select().single();
         if (!error) hl.presets.push(data);
       }
-      await addDrink({ name: a.name, ml, factor: a.factor });
+      await addDrink({ name: a.name, ml, factor: a.factor, kcal });
       return;
     }
     if (b.dataset.hlDelDrink) {
       const id = b.dataset.hlDelDrink;
-      const { error } = await sb.from("health_drinks").delete().eq("id", id);
+      const mealId = (hl.week.find(d => d.id === id) || {}).meal_id;   // steht auch bei den Kalorien: dort löschen, das Getränk geht mit
+      const { error } = mealId ? await sb.from("health_meals").delete().eq("id", mealId) : await sb.from("health_drinks").delete().eq("id", id);
       if (error) { toast(sqlHint(error), true); return; }
       hl.drinks = hl.drinks.filter(d => d.id !== id); hl.week = hl.week.filter(d => d.id !== id);
+      if (mealId) PP.nutrition.changed();
       render(); refreshTile(); return;
     }
     if (b.dataset.hlDelWeight) {
@@ -341,6 +367,12 @@
   PP.lastWeight = async () => {
     const { data, error } = await sb.from("health_weight").select("day, kg").eq("user_id", me()).order("day", { ascending: false }).limit(1);
     return error || !data ? null : data[0] || null;
+  };
+
+  // Vom Ernährungstagebuch: Getränke dort eingetragen, geändert oder gelöscht
+  PP.drinksChanged = async () => {
+    if (hl.active) { try { await loadAll(); render(); } catch (err) { console.error(err); } }
+    refreshTile();
   };
 
   PP.modules.health = {

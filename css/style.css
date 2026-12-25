@@ -2319,3 +2319,5 @@ body.has-radio .news-undo { bottom: calc(86px + env(safe-area-inset-bottom)); }
 .nu-scan-x { position: absolute; right: 16px; top: calc(16px + env(safe-area-inset-top)); }
 .nu-scan-foot { position: absolute; left: 16px; right: 16px; bottom: calc(24px + env(safe-area-inset-bottom)); max-width: 460px; margin: 0 auto; text-align: center; }
 .nu-scan-foot p { font-weight: 600; } .nu-scan-foot form { display: flex; gap: 8px; } .nu-scan-foot input { min-width: 0; }
+.nu-drink { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
+.nu-drink input { width: 20px; height: 20px; margin: 0; accent-color: var(--health); }
