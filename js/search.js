@@ -19,6 +19,7 @@
     { key: "todos", icon: "✅", label: "Aufgaben" },
     { key: "events", icon: "📅", label: "Termine" },
     { key: "notes", icon: "📝", label: "Notizen" },
+    { key: "links", icon: "🔖", label: "Links" },
     { key: "wiki", icon: "📖", label: "Wiki" },
     { key: "archive", icon: "🗄️", label: "Archiv" },
     { key: "recipes", icon: "🍽️", label: "Rezepte" },
@@ -74,6 +75,14 @@
       if (error) throw error;
       return data.map(n => ({ id: n.id, title: n.title || String(n.body || "").split("\n")[0].slice(0, 60) || "Notiz",
         sub: n.note_date ? fmtDay(n.note_date) : "", snip: snippet(n.body, q), open: { mod: "notes", hash: "#/notizen", id: n.id } }));
+    },
+    async links(q) {
+      const s = safe(q);
+      const { data, error } = await sb.from("links").select("id, title, url, site, description, is_read")
+        .eq("household_id", hid()).or(`title.ilike.*${s}*,url.ilike.*${s}*,description.ilike.*${s}*`).order("created_at", { ascending: false }).limit(25);
+      if (error) throw error;
+      return data.map(x => ({ id: x.id, title: x.title || x.url, sub: [x.site, x.is_read ? "gelesen" : ""].filter(Boolean).join(" · "),
+        snip: x.description ? snippet(x.description, q) : "", open: { mod: "links", hash: "#/links", id: x.id, title: x.title || x.url } }));
     },
     async wiki(q) {
       const { data, error } = await sb.rpc("wiki_search", { p_household: hid(), p_query: q });
