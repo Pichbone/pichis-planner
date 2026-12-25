@@ -579,6 +579,7 @@
 
      <!-- ===== Gesundheit ===== -->
      <div id="view-health" class="view" hidden>
+      <div id="nu-body"></div>
       <div id="hl-body"></div>
      </div>
 
@@ -2594,6 +2595,17 @@
     </div>
   </aside>
 
+  <!-- Barcode-Scanner (Ernährung) -->
+  <div id="nu-scan" class="nu-scan" hidden role="dialog" aria-modal="true" aria-label="Barcode scannen">
+    <video id="nu-video" playsinline muted></video>
+    <div class="nu-scan-frame" aria-hidden="true"></div>
+    <button type="button" class="icon-btn nu-scan-x" id="btn-nu-scan-close" aria-label="Schließen">✕</button>
+    <div class="nu-scan-foot">
+      <p id="nu-scan-msg" role="status"></p>
+      <form id="form-nu-code" autocomplete="off"><input type="text" name="code" inputmode="numeric" maxlength="20" placeholder="Nummer eintippen" aria-label="Barcode-Nummer"><button type="submit" class="btn btn-primary btn-small">Suchen</button></form>
+    </div>
+  </div>
+
   <!-- Meldungen -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
@@ -2635,6 +2647,7 @@
   <script src="/js/trips.js"></script>
   <script src="/js/books.js"></script>
   <script src="/js/fitness.js"></script>
+  <script src="/js/nutrition.js"></script>
   <script src="/js/health.js"></script>
   <script src="/js/search.js"></script>
   <script src="/js/fridge.js"></script>

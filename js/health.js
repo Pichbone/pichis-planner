@@ -334,7 +334,8 @@
     if (!el || !state.session) return;
     const { data, error } = await sb.from("health_drinks").select("water_ml").eq("user_id", me()).eq("day", today());
     if (error) { el.textContent = "Gewicht & Wasser"; return; }
-    el.textContent = `💧 ${liters(sumWater(data || []))} / ${liters(goal())} l`;
+    const kcal = await PP.nutrition.todayKcal();
+    el.textContent = `💧 ${liters(sumWater(data || []))} / ${liters(goal())} l${kcal ? ` · 🍽️ ${Math.round(kcal).toLocaleString("de-DE")} kcal` : ""}`;
   }
   // Für das Fitnesstagebuch: letztes Gewicht
   PP.lastWeight = async () => {
@@ -345,15 +346,17 @@
   PP.modules.health = {
     async enter() {
       hl.active = true;
+      PP.nutrition.enter();
       try { await loadAll(); } catch (err) { console.error(err); toast(sqlHint(err), true); }
       render();
     },
-    leave() { hl.active = false; hl.ai = null; },
+    leave() { hl.active = false; hl.ai = null; PP.nutrition.leave(); },
     async resume() {
+      PP.nutrition.resume();
       if (hl.active) { try { await loadAll(); render(); } catch { /* egal */ } }
       else refreshTile();
     },
     refreshTile,
-    reset() { hl.drinks = []; hl.week = []; hl.presets = []; hl.weights = []; hl.ai = null; }
+    reset() { PP.nutrition.reset(); hl.drinks = []; hl.week = []; hl.presets = []; hl.weights = []; hl.ai = null; }
   };
 })();
