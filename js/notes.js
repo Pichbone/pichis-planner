@@ -200,7 +200,8 @@
       : "";
     openSheet("sheet-note");
     autoGrow();
-    if (!n) setTimeout(() => f.title.focus(), 60);
+    $("#note-dictate-hint").hidden = !preset.dictate;
+    if (!n) setTimeout(() => (preset.dictate ? f.body : f.title).focus(), 60);
   }
 
   function autoGrow() {
@@ -344,6 +345,7 @@
       return;
     }
     if (t.id === "btn-note-add") openEditor(null);
+    if (t.id === "btn-note-dictate") openEditor(null, { dictate: true });
   });
 
   $("#note-search").addEventListener("input", e => { nt.query = e.target.value; render(); });
@@ -359,7 +361,34 @@
     $("#tile-note-status").textContent = count ? `${count} für heute` : "Öffnen";
   }
 
+  // Auswertung durch die KI: vorher speichern, damit nichts verloren geht
+  $("#btn-note-ai").addEventListener("click", async () => {
+    const btn = $("#btn-note-ai");
+    if ($("#form-note").body.value.trim().length < 10) { toast("Bitte zuerst etwas diktieren oder schreiben.", true); return; }
+    btn.disabled = true;
+    try {
+      const n = await save();
+      render();
+      PP.noteAi.open(n);
+    } catch (err) { toast(translateError(err), true); }
+    finally { btn.disabled = false; }
+  });
+
+  // Zusammenfassung über den aktuellen Text setzen (das Original bleibt darunter stehen)
+  async function addSummary(id, summary, title) {
+    const cur = await sb.from("notes").select("title, body").eq("id", id).single();
+    if (cur.error) throw cur.error;
+    const body = `Zusammenfassung:\n${summary}\n\n———\n\n${cur.data.body}`;
+    if (body.length > 20000) throw new Error("Die Notiz ist zu lang für die Zusammenfassung.");
+    const { data, error } = await sb.from("notes").update({ body, title: cur.data.title || title || "" }).eq("id", id).select().single();
+    if (error) throw error;
+    upsertLocal(data);
+    render();
+    return data;
+  }
+
   PP.notes = {
+    addSummary,
     open: id => openEditor(id),
     create: preset => openEditor(null, preset || {})
   };

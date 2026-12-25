@@ -1517,6 +1517,34 @@
     render();
   };
 
+  // Termine direkt anlegen (z. B. aus einer ausgewerteten Notiz)
+  PP.calendarQuick = {
+    async calendars() {
+      const { data, error } = await sb.from("calendars").select("id, user_id, name, read_only").order("name");
+      if (error) throw error;
+      const list = data.filter(c => c.user_id === state.session.user.id && !c.read_only).map(c => ({ id: c.id, name: c.name }));
+      const last = storageGet("pp_cal_last");
+      return { list, selected: list.some(c => c.id === last) ? last : (list[0] && list[0].id) || "" };
+    },
+    // Ohne Uhrzeit ganztägig, ohne Ende eine Stunde
+    async create(e, calendarId) {
+      const allDay = !e.start;
+      let end = e.end;
+      if (!allDay && !end) {
+        const [h, m] = e.start.split(":").map(Number);
+        const t = Math.min(h * 60 + m + 60, 23 * 60 + 59);
+        end = `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+      }
+      await callIcloud("create", {
+        calendar_id: calendarId, title: e.title.trim(), location: e.location || "", notes: "", all_day: allDay,
+        start_date: e.date, end_date: e.date, start_time: allDay ? "" : e.start, end_time: allDay ? "" : end,
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin", repeat: "none", rrule: null,
+        alarm: allDay ? "none" : storageGet("pp_cal_alarm") || "30"
+      });
+      cal.cache.clear();
+    }
+  };
+
   // ---------- Modul-Schnittstelle ----------
   PP.modules.calendar = {
     async enter() {

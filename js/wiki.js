@@ -474,7 +474,7 @@
     f.kind.value = p ? p.kind : (preset.kind || (wk.filter === "__tpl" ? "template" : "page"));
     f.category.value = p ? p.category : (preset.category || (wk.filter && wk.filter !== "__tpl" ? wk.filter : ""));
     f.subject.value = p ? p.subject : (preset.subject || "");
-    f.is_private.checked = p ? p.is_private : false;
+    f.is_private.checked = p ? p.is_private : !!preset.is_private;
     f.is_private.disabled = !!(p && p.created_by !== me());
     f.is_pinned.checked = p ? p.is_pinned : false;
     $("#wiki-cats").innerHTML = categoryOptions().map(c => `<option value="${escapeHtml(c)}"></option>`).join("");
@@ -884,6 +884,7 @@
     openSheet("sheet-wiki-compose");
   }
   PP.compose = openCompose;
+  PP.wikiNew = preset => openEditor(null, { kind: "page", ...preset });
 
   $("#form-compose").addEventListener("submit", e => {
     e.preventDefault();

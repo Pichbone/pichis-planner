@@ -741,6 +741,7 @@
      <div id="view-notes" class="view" hidden>
       <div class="note-toolbar">
         <input type="search" id="note-search" placeholder="Notizen durchsuchen" aria-label="Notizen durchsuchen" autocomplete="off">
+        <button type="button" class="icon-btn note-dictate" id="btn-note-dictate" aria-label="Notiz diktieren" title="Notiz diktieren">🎙️</button>
         <button class="icon-btn icon-btn-accent" id="btn-note-add" aria-label="Neue Notiz">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
         </button>
@@ -2055,6 +2056,18 @@
   </div>
 
   <!-- Notiz -->
+  <!-- Notiz auswerten (KI) -->
+  <div id="sheet-note-ai" class="sheet sheet-tall" hidden role="dialog" aria-label="Notiz auswerten">
+    <div class="sheet-handle"></div>
+    <div class="panel-head">
+      <h2>✨ Auswertung</h2>
+      <button class="icon-btn" data-close-sheet aria-label="Schließen">✕</button>
+    </div>
+    <div id="na-body"></div>
+    <button type="button" class="btn btn-primary btn-block" id="na-save" hidden></button>
+    <button type="button" class="link" id="na-back">← Zurück zur Notiz</button>
+  </div>
+
   <div id="sheet-note" class="sheet sheet-tall" hidden role="dialog" aria-label="Notiz">
     <div class="sheet-handle"></div>
     <div class="panel-head">
@@ -2064,6 +2077,9 @@
     <form id="form-note" class="form" autocomplete="off">
       <input type="text" name="title" maxlength="200" placeholder="Titel" class="note-title-input" aria-label="Titel">
       <textarea name="body" maxlength="20000" placeholder="Notiz …" class="note-body-input" aria-label="Text"></textarea>
+      <p class="muted small" id="note-dictate-hint" hidden>🎙️ Ins Textfeld tippen, dann auf das <strong>Mikrofon der Tastatur</strong> – und einfach lossprechen. Am Mac startest du die Diktierfunktion über die Mikrofon-Taste.</p>
+      <button type="button" class="btn btn-secondary" id="btn-note-ai">✨ Notiz auswerten</button>
+      <p class="muted small note-ai-info">Schlägt Zusammenfassung, Aufgaben, Termine und Dokumente vor. Der Text geht dafür an die KI (Claude).</p>
 
       <label class="switch"><input type="checkbox" name="has_date"><span>📅 Mit Datum – erscheint im Kalender</span></label>
       <div class="form-row form-row-even" id="note-date-row" hidden>
@@ -2596,6 +2612,7 @@
   <script src="/js/planner.js"></script>
   <script src="/js/plancheck.js"></script>
   <script src="/js/notes.js"></script>
+  <script src="/js/noteai.js"></script>
   <script src="/js/journal.js"></script>
   <script src="/js/mailin.js"></script>
   <script src="/js/wiki.js"></script>

@@ -17,7 +17,8 @@
   };
   const ACTIONS = {
     ask: "Frag das Wiki", compose: "Texte schreiben", myday: "Mein Tag", docmeta: "Archiv-Vorschläge",
-    recipe: "Rezepte auslesen", nutrition: "Nährwerte", plan: "Tag planen", plancheck: "Planungs-Check"
+    recipe: "Rezepte auslesen", nutrition: "Nährwerte", plan: "Tag planen", plancheck: "Planungs-Check",
+    note: "Notizen auswerten", notedoc: "Dokument aus Notiz"
   };
   const isOwner = () => state.role === "owner";
   const hid = () => state.household && state.household.id;

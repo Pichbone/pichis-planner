@@ -2251,3 +2251,20 @@ body.tiles-editing #view-home .tile:nth-child(2n) { animation-delay: .16s; }
 @media (prefers-color-scheme: dark) { .rb-toggle { color: #2E1C31; } }
 body.has-radio .content { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 body.has-radio .toast, body.has-radio .fx-rest { bottom: calc(86px + env(safe-area-inset-bottom)); }
+
+/* ---------- Notiz auswerten ---------- */
+.note-toolbar .note-dictate { width: 46px; height: 46px; flex-shrink: 0; font-size: 1.2rem; }
+.note-ai-info { margin: -6px 0 0; }
+.na-sum { white-space: pre-line; overflow-wrap: anywhere; margin-bottom: 10px; }
+.na-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.na-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.na-item.done { color: var(--muted); }
+.na-item > input[type="checkbox"] { width: 22px; height: 22px; margin: 11px 0 0; flex-shrink: 0; accent-color: var(--green); }
+.na-fields { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.na-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.na-row input, .na-row select, .na-cal select { font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); min-width: 0; max-width: 100%; }
+.na-row select, .na-row input[type="date"] { flex: 1 1 130px; }
+.na-cal { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: .9rem; }
+.na-doc { align-items: center; justify-content: space-between; }
+.na-doc .btn { flex-shrink: 0; }
+#na-back { margin-top: 12px; }
