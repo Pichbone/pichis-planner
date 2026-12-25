@@ -2268,3 +2268,15 @@ body.has-radio .toast, body.has-radio .fx-rest { bottom: calc(86px + env(safe-ar
 .na-doc { align-items: center; justify-content: space-between; }
 .na-doc .btn { flex-shrink: 0; }
 #na-back { margin-top: 12px; }
+
+/* ---------- News: gelesene wegwischen ---------- */
+.news-li { touch-action: pan-y; }
+.news-li .news-item { transition: transform .18s ease; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+.news-li.swiping { border-radius: var(--radius); background: var(--muted); overflow: hidden; }
+.news-li.swiping.swipe-ready { background: #B5402B; }
+.news-li.swiping::before { content: "🗑 Löschen"; position: absolute; right: 18px; top: 50%; transform: translateY(-50%); color: #fff; font-weight: 700; }
+.news-li.swiping .news-item { position: relative; opacity: 1; transition-duration: .08s; }
+.news-li.swiping .news-star, .news-li.swiping .news-tomedia { visibility: hidden; }
+.news-undo { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 18; display: flex; align-items: center; gap: 16px; padding: 12px 18px; border-radius: 12px; background: var(--ink); color: var(--bg); box-shadow: var(--shadow); white-space: nowrap; }
+.news-undo .link { color: inherit; font-weight: 700; text-decoration: underline; margin: 0; align-self: auto; }
+body.has-radio .news-undo { bottom: calc(86px + env(safe-area-inset-bottom)); }

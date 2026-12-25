@@ -55,6 +55,9 @@
 
   const safe = u => /^https:\/\//i.test(u || "");
   const isRead = link => { const m = nw.marks.get(link); return !!(m && m.read_at); };
+  // Weggewischt: Lesezeit steht auf diesem festen Wert (gilt weiter als gelesen, braucht keine eigene Spalte)
+  const GONE = "1970-01-01T00:00:00.000Z";
+  const isGone = link => { const m = nw.marks.get(link); return !!(m && m.read_at && new Date(m.read_at).getTime() === 0); };
   const isStar = link => { const m = nw.marks.get(link); return !!(m && m.starred); };
 
   // ---------- Feeds und Markierungen laden ----------
@@ -145,7 +148,7 @@
   function itemHtml(it, i) {
     const read = isRead(it.link), star = isStar(it.link);
     return `<li class="news-li${read ? " is-read" : ""}">
-        <a class="news-item" href="${escapeHtml(it.link)}" target="_blank" rel="noopener" data-news-i="${i}">
+        <a class="news-item" draggable="false" href="${escapeHtml(it.link)}" target="_blank" rel="noopener" data-news-i="${i}">
           ${safe(it.image) ? `<img class="news-img" src="${escapeHtml(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
           <span class="news-text">
             <span class="news-meta">${it.kind === "telegram" || /^https:\/\/t\.me\//.test(it.link || "") ? "✈️ " : ""}${escapeHtml(it.source)}${it.published ? ` · ${escapeHtml(ago(it.published))}` : ""}</span>
@@ -183,7 +186,12 @@
       box.innerHTML = `<p class="muted cal-empty">${isFeedCat(nw.cat) ? "Feeds werden geladen …" : "Nachrichten werden geladen …"}</p>`;
       return;
     }
-    const all = d.items;
+    const all = d.items.filter(it => !isGone(it.link));
+    if (!all.length && d.items.length) {
+      shown = [];
+      box.innerHTML = `<div class="empty"><div class="empty-icon">✅</div><p><strong>Alles aufgeräumt.</strong></p><p class="muted small">Neue Meldungen erscheinen hier automatisch.</p></div>`;
+      return;
+    }
     if (!all.length) {
       shown = [];
       box.innerHTML = `<p class="muted cal-empty">Gerade keine Meldungen.${d.errors && d.errors.length ? ` Nicht erreichbar: ${escapeHtml(d.errors.join(", "))}` : ""}</p>`;
@@ -201,7 +209,7 @@
       </div>
       ${shown.length ? `<ul class="news-list">${shown.map(itemHtml).join("")}</ul>`
         : `<div class="empty"><div class="empty-icon">✅</div><p><strong>Alles gelesen.</strong></p><p class="muted small">Neue Meldungen erscheinen hier automatisch.</p></div>`}
-      <p class="muted small news-foot">${d.errors && d.errors.length ? `Nicht erreichbar: ${escapeHtml(d.errors.join(", "))} · ` : ""}Stand ${new Date(d.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr · Antippen öffnet den Artikel</p>`;
+      <p class="muted small news-foot">${d.errors && d.errors.length ? `Nicht erreichbar: ${escapeHtml(d.errors.join(", "))} · ` : ""}Stand ${new Date(d.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr · Antippen öffnet den Artikel · Gelesene nach links wischen zum Löschen</p>`;
   }
 
   async function invoke(body) {
@@ -325,6 +333,74 @@
     }
     if (b.id === "btn-news-feeds") openFeeds();
   });
+
+  // ---------- Gelesene nach links wischen = löschen ----------
+  const sw = { li: null, it: null, x: 0, y: 0, dx: 0, on: false, moved: false };
+  let undo = null, undoTimer = null;
+
+  function hideUndo() { clearTimeout(undoTimer); undo = null; $("#news-undo").hidden = true; }
+
+  function removeItem(it) {
+    const old = nw.marks.get(it.link);
+    setMark(it, { read_at: GONE });
+    undo = { it, read_at: (old && old.read_at) || new Date().toISOString() };
+    $("#news-undo").hidden = false;
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(hideUndo, 6000);
+    render();
+  }
+
+  $("#btn-news-undo").addEventListener("click", () => {
+    if (!undo) return;
+    setMark(undo.it, { read_at: undo.read_at });
+    hideUndo();
+    render();
+  });
+
+  function swipeReset() {
+    const { li } = sw;
+    sw.li = sw.it = null; sw.on = false;
+    if (!li) return;
+    li.firstElementChild.style.transform = "";
+    setTimeout(() => li.classList.remove("swiping", "swipe-ready"), 200);
+  }
+
+  const list = $("#news-items");
+  list.addEventListener("pointerdown", e => {
+    sw.moved = false;
+    if (sw.li || !e.isPrimary || e.button || nw.cat === STAR) return;
+    const a = e.target.closest("[data-news-i]");
+    if (!a) return;
+    Object.assign(sw, { li: a.closest(".news-li"), it: shown[+a.dataset.newsI], x: e.clientX, y: e.clientY, dx: 0, on: false });
+  });
+  list.addEventListener("pointermove", e => {
+    if (!sw.li || !e.isPrimary) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if (!sw.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw.li = null; return; }   // normales Scrollen
+      if (dx > -12) return;
+      sw.on = sw.moved = true;
+      try { list.setPointerCapture(e.pointerId); } catch { /* egal */ }
+      if (isRead(sw.it.link)) sw.li.classList.add("swiping");
+    }
+    // Ungelesene geben nur ein Stück nach
+    sw.dx = isRead(sw.it.link) ? Math.min(0, dx) : Math.max(-28, Math.min(0, dx / 4));
+    sw.li.firstElementChild.style.transform = `translateX(${sw.dx}px)`;
+    sw.li.classList.toggle("swipe-ready", sw.dx < -90);
+  });
+  list.addEventListener("pointerup", () => {
+    if (!sw.li) return;
+    if (!sw.on) { sw.li = null; return; }
+    const { li, it, dx } = sw;
+    if (!isRead(it.link)) { swipeReset(); toast("Löschen geht erst, wenn die Meldung gelesen ist."); return; }
+    if (dx >= -90) { swipeReset(); return; }
+    sw.li = sw.it = null; sw.on = false;
+    li.firstElementChild.style.transform = "translateX(-110%)";
+    setTimeout(() => removeItem(it), 180);
+  });
+  list.addEventListener("pointercancel", swipeReset);
+  // Nach dem Wischen nicht auch noch den Artikel öffnen
+  list.addEventListener("click", e => { if (sw.moved) { sw.moved = false; e.preventDefault(); e.stopPropagation(); } }, true);
 
   // ---------- Feeds verwalten ----------
   function renderFeeds() {
@@ -460,7 +536,7 @@
 
   PP.modules.news = {
     enter,
-    leave() { nw.active = false; },
+    leave() { nw.active = false; hideUndo(); },
     resume() { if (nw.active) { Promise.all([loadFeeds(), loadMarks()]).then(() => { render(); load(); }); } },
     refreshTile() {},
     reset() {
