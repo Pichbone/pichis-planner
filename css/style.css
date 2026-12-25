@@ -2333,3 +2333,15 @@ body.has-radio .news-undo { bottom: calc(86px + env(safe-area-inset-bottom)); }
 .jm-stars { color: #C98A00; letter-spacing: 1px; }
 .jm-rate { display: inline-flex; margin-left: -4px; } .jm-rate button { font-size: 1.35rem; line-height: 1; padding: 4px; border: 0; background: none; color: #C98A00; cursor: pointer; }
 .jn-filter { padding-top: 10px; } .jn-filter:empty { display: none; }
+
+/* ---------- Links ---------- */
+:root { --lk: #0F766E; --lk-soft: #DFF3EF; } @media (prefers-color-scheme: dark) { :root { --lk: #6FD0C2; --lk-soft: #15302C; } }
+.tile-links { border-color: var(--lk); background: var(--lk-soft); } .tile-links .tile-status { color: var(--lk); }
+.lk-add { margin-bottom: 12px; } .lk-search { margin-bottom: 12px; background: var(--surface) !important; }
+.lk-li { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.lk-li .news-item { border: 0; background: none; border-radius: 0; } .lk-li .news-meta { color: var(--lk); }
+.lk-li.is-read .news-item { opacity: .6; }
+.lk-acts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 0 12px 6px; }
+.lk-acts .link { margin: 0; padding: 8px 0; align-self: auto; text-decoration: none; } .lk-acts .on { font-weight: 700; color: var(--lk); }
+.lk-help { margin-top: 18px; } .lk-help summary { cursor: pointer; font-weight: 600; } .lk-help h3 { margin-top: 16px; }
+.lk-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; } .lk-copy code { overflow-wrap: anywhere; }

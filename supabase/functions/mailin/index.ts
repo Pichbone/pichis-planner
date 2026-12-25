@@ -11,6 +11,7 @@
 //   - Text = Notiz der Aufgabe, Anhänge = Anlagen
 //   - "Einkauf: …" bzw. Adresse mit "+einkauf" → Einkaufsliste
 //   - "Notiz: …"   bzw. Adresse mit "+notiz"   → Notiz
+//   - "Link", "Link: Titel" bzw. "+link"       → Linksammlung (Adressen aus dem Text)
 // Verarbeitete Mails → Ordner "Pichis-Erledigt", fremde → "Pichis-Abgelehnt".
 //
 // Außerdem: Import aus Apple-Erinnerungen per Kurzbefehl (Header x-pp-token,
@@ -516,6 +517,8 @@ function parseMail(raw: Uint8Array): ParsedMail {
     date: (h.get("date") || [""])[0],
     text,
     attachments: out.attachments,
+    // Verlinkte Adressen aus HTML-Mails (im reinen Text fehlen sie)
+    hrefs: out.html.flatMap((x) => [...x.matchAll(/<a\b[^>]*\bhref\s*=\s*["'](https?:[^"']+)["']/gi)].map((m) => m[1].replace(/&amp;/g, "&"))),
     messageId: ((h.get("message-id") || [""])[0].match(/<[^<>\s]{3,250}>/) || [""])[0],
     auto: isAutomatic(h),
   };
@@ -804,6 +807,12 @@ function cleanSubject(s) {
   return t.trim();
 }
 
+// „Link“, „Links“, „Link: Titel“ oder „Link https://…“ → Rest; sonst null („Link zur Bank suchen“ bleibt eine Aufgabe)
+function linkRest(s) {
+  const m = String(s || "").match(/^links?\s*(?::\s*(.*)|(https?:\/\/.*))?$/i);
+  return m ? (m[1] || m[2] || "").trim() : null;
+}
+
 // Art der Mail: über "+einkauf"/"+notiz" in der Adresse oder "Einkauf:"/"Notiz:" im Betreff
 function detectKind(mail, inbox) {
   const local = (inbox.split("@")[0] || "").toLowerCase();
@@ -819,10 +828,13 @@ function detectKind(mail, inbox) {
       rest: afterColon(subjAll, /^(einkaufsliste|einkaufen|einkauf)\b[^:]*:\s*(.*)$/i),
     };
     if (/^(notiz|note|notizen)/.test(tag)) return { kind: "note", rest: afterColon(subjAll, /^notiz\s*:\s*(.*)$/i) };
+    if (/^links?$/.test(tag)) return { kind: "link", rest: linkRest(subjAll) ?? subjAll };
     if (/^(aufgabe|todo|aufgaben)/.test(tag)) return { kind: "todo", rest: afterColon(subjAll, /^(aufgabe|todo)\s*:\s*(.*)$/i) };
   }
   const subj = cleanSubject(mail.subject);
   let m;
+  const lk = linkRest(subj);
+  if (lk !== null) return { kind: "link", rest: lk };
   if ((m = subj.match(/^(einkaufsliste|einkaufen|einkauf)\b\s*([^:]*):\s*(.*)$/i))) return { kind: "shopping", list: m[2].trim(), rest: m[3] };
   if ((m = subj.match(/^(notiz)\s*:\s*(.*)$/i))) return { kind: "note", rest: m[2] };
   if ((m = subj.match(/^(aufgabe|todo)\s*:\s*(.*)$/i))) return { kind: "todo", rest: m[2] };
@@ -1024,6 +1036,46 @@ async function makeNote(admin, ctx, mail, subject) {
   if (error) throw error;
   const lines = [`📝 ${data.title}`, ...(mail.attachments.length ? ["", "⚠️ Anhänge wurden nicht übernommen, Notizen haben keine Anlagen."] : [])];
   return { feedback: { subject: `📝 Notiz angelegt: ${data.title}`, lines }, id: data.id, title: data.title, summary: "" };
+}
+
+// ---------- Link ----------
+// Gleiche Regeln wie cleanUrl in js/links.js
+function cleanUrl(raw) {
+  try {
+    const u = new URL(String(raw).replace(/[).,;!?'”“]+$/, ""));
+    if (!/^https?:$/.test(u.protocol)) return "";
+    for (const k of [...u.searchParams.keys()]) if (/^(utm_\w+|fbclid|gclid|igshid|mc_cid|mc_eid)$/i.test(k)) u.searchParams.delete(k);
+    return u.href.length <= 2000 ? u.href : "";
+  } catch { return ""; }
+}
+
+async function makeLink(admin, ctx, mail, subject) {
+  const { hid, userId } = ctx;
+  const RE = /https?:\/\/[^\s<>"]+/gi;
+  // Signatur nicht mitlesen
+  const lines0 = String(mail.text || "").split("\n");
+  const stop = lines0.findIndex((l) => STOP_LINE.test(l.trim()));
+  const text = (stop >= 0 ? lines0.slice(0, stop) : lines0).join("\n");
+  let found = [...(subject.match(RE) || []), ...(text.match(RE) || [])];
+  if (!found.length) found = (mail.hrefs || []).slice(0, 1);
+  const urls = [...new Set(found.map(cleanUrl).filter(Boolean))].slice(0, 10);
+  if (!urls.length) throw new UserError("In der Mail steht keine Internetadresse (https://…).");
+  const title = urls.length === 1 ? trimText(subject.replace(RE, "").trim(), 300) : "";
+  const site = (u) => new URL(u).hostname.replace(/^www\./, "");
+
+  const { data: have, error: e0 } = await admin.from("links").select("id, url").eq("user_id", userId).in("url", urls);
+  if (e0) throw e0;
+  if (have.length) {
+    const { error } = await admin.from("links").update({ is_read: false }).in("id", have.map((x) => x.id));
+    if (error) throw error;
+  }
+  const fresh = urls.filter((u) => !have.some((x) => x.url === u));
+  if (fresh.length) {
+    const { error } = await admin.from("links").insert(fresh.map((url) => ({ household_id: hid, user_id: userId, url, title, site: site(url), source: "mail" })));
+    if (error) throw error;
+  }
+  const name = title || (urls.length === 1 ? site(urls[0]) : `${urls.length} Links`);
+  return { feedback: { subject: `🔖 Link gespeichert: ${name}`, lines: [`🔖 ${name}`, ...(fresh.length ? [] : ["Schon vorhanden, steht wieder unter „Ungelesen“."])] }, id: null, title: name, summary: "" };
 }
 
 // ---------------------------------------------------------------------
@@ -1235,6 +1287,7 @@ async function createItem(admin, ctx, mail, detected, subject, source) {
   const { hid, userId } = ctx;
   let res;
   if (detected.kind === "shopping") res = await makeShopping(admin, ctx, mail, detected);
+  else if (detected.kind === "link") res = await makeLink(admin, ctx, mail, subject);
   else if (detected.kind === "note") res = await makeNote(admin, ctx, mail, subject);
   else res = await makeTodo(admin, ctx, mail, subject);
 
@@ -1245,8 +1298,8 @@ async function createItem(admin, ctx, mail, detected, subject, source) {
   const lg = await admin.from("mail_log").insert(logRow);
   if (lg.error && /source/.test(lg.error.message || "")) { delete logRow.source; await admin.from("mail_log").insert(logRow); }
 
-  const icon = { todo: "✅", shopping: "🛒", note: "📝" }[detected.kind];
-  const url = { todo: "/#/aufgaben", shopping: "/#/einkauf", note: "/#/notizen" }[detected.kind];
+  const icon = { todo: "✅", shopping: "🛒", note: "📝", link: "🔖" }[detected.kind];
+  const url = { todo: "/#/aufgaben", shopping: "/#/einkauf", note: "/#/notizen", link: "/#/links" }[detected.kind];
   if (source === "mail") {
     await notify(admin, [userId], { title: `${icon} Per Mail angelegt`, body: trimText(res.title + (res.summary ? " · " + res.summary : ""), 180), url, tag: "mailin-" + (res.id || Date.now()) });
   }
@@ -1381,6 +1434,8 @@ function parseShortcutDate(raw) {
 function detectKindText(title) {
   const t = cleanSubject(title);
   let m;
+  const lk = linkRest(t);
+  if (lk !== null) return { kind: "link", rest: lk };
   if ((m = t.match(/^(einkaufsliste|einkaufen|einkauf)\b\s*([^:]*):\s*(.*)$/i))) return { kind: "shopping", list: m[2].trim(), rest: m[3] };
   if ((m = t.match(/^notiz\s*:\s*(.*)$/i))) return { kind: "note", rest: m[1] };
   if ((m = t.match(/^(aufgabe|todo)\s*:\s*(.*)$/i))) return { kind: "todo", rest: m[2] };
@@ -1403,9 +1458,10 @@ async function importReminder(admin, userId, body) {
   const notes = String(body.notes || body.notizen || "").trim().slice(0, 5000);
   if (!title && !notes) throw new UserError("Leere Erinnerung.");
 
-  // Doppelte vermeiden (z. B. wenn der Kurzbefehl zweimal läuft)
+  const detected = detectKindText(title || notes.split("\n")[0]);
+  // Doppelte vermeiden (z. B. wenn der Kurzbefehl zweimal läuft); Links prüfen das selbst
   const key = await sha256Hex(`${title}|${notes}|${String(body.created || body.erstellt || "")}`);
-  const dup = await admin.from("inbox_imports").insert({ user_id: userId, external_key: key });
+  const dup = detected.kind === "link" ? {} : await admin.from("inbox_imports").insert({ user_id: userId, external_key: key });
   if (dup.error) {
     if (/duplicate|unique/i.test(dup.error.message || "")) return { status: "duplicate" };
     if (!/inbox_imports/.test(dup.error.message || "")) throw dup.error;
@@ -1413,7 +1469,6 @@ async function importReminder(admin, userId, body) {
 
   const hid = await householdOf(admin, userId);
   if (!hid) throw new UserError("Kein Haushalt gefunden.");
-  const detected = detectKindText(title || notes.split("\n")[0]);
   const subject = cleanSubject(detected.rest !== undefined ? detected.rest : title);
   if (detected.kind === "shopping" && detected.rest !== undefined) detected.rest = cleanSubject(detected.rest);
 

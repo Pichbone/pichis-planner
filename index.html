@@ -229,6 +229,11 @@
           <div class="tile-name">Radio</div>
           <div class="tile-status" id="tile-ra-status">Sender hören</div>
         </a>
+        <a class="tile tile-active tile-links" href="#/links">
+          <div class="tile-icon">🔖</div>
+          <div class="tile-name">Links</div>
+          <div class="tile-status" id="tile-lk-status">Später lesen</div>
+        </a>
         <a class="tile tile-active tile-books" href="#/buecher">
           <div class="tile-icon">📚</div>
           <div class="tile-name">Bücher</div>
@@ -399,6 +404,7 @@
         <p>Weiterleiten klappt auch – „WG:“ und „AW:“ werden entfernt.</p>
         <p><strong>🛒 Einkauf:</strong> Betreff <code>Einkauf: Milch, Brot</code> – jede Zeile im Text wird ein Artikel. <code>Einkauf Drogerie: …</code> wählt die Liste.</p>
         <p><strong>📝 Notiz:</strong> Betreff <code>Notiz: Idee für den Garten</code> – der Text wird zur Notiz.</p>
+        <p><strong>🔖 Link:</strong> Betreff <code>Link</code> – Internetadressen aus dem Text landen in deiner <a href="#/links">Linksammlung</a>.</p>
         <p class="muted small">Alternativ über die Adresse (falls dein Anbieter „+“-Adressen unterstützt):</p>
         <ul class="mi-examples" id="mi-plus"></ul>
       </div>
@@ -546,6 +552,34 @@
       </form>
       <div class="chips" id="ra-tabs"></div>
       <div id="ra-body"></div>
+     </div>
+
+     <!-- ===== Links ===== -->
+     <div id="view-links" class="view" hidden>
+      <form id="form-lk" class="inline-form lk-add" autocomplete="off">
+        <input type="text" name="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="3000" required placeholder="Link einfügen: https://…" aria-label="Link">
+        <button type="submit" class="btn btn-primary">Speichern</button>
+      </form>
+      <div class="chips" id="lk-tabs"></div>
+      <input type="search" id="lk-search" class="lk-search" placeholder="Links durchsuchen" aria-label="Links durchsuchen" autocomplete="off">
+      <div id="lk-items"></div>
+      <details class="card lk-help">
+        <summary>📲 Links per Mail oder „Teilen“ sammeln</summary>
+        <h3>✉️ Per Mail</h3>
+        <p class="small">Mail mit dem Betreff <code>Link</code> und der Adresse im Text schicken. Mit <code>Link: Mein Titel</code> gibst du selbst einen Namen vor. Verarbeitet wird alle 5 Minuten.</p>
+        <p class="small lk-copy" id="lk-address"></p>
+        <h3>📤 Über „Teilen“ auf dem iPhone (einmal einrichten)</h3>
+        <ol class="steps small">
+          <li>Du brauchst den Zugangsschlüssel aus <a href="#/mail">Eingang → Siri &amp; Erinnerungen</a>. <b>Nutzt du dort schon einen Kurzbefehl, kopiere den Schlüssel daraus.</b> Ein neuer Schlüssel macht den alten ungültig.</li>
+          <li><b>Kurzbefehle-App → +</b>, Name: <b>In Pichis speichern</b>.</li>
+          <li>Unten auf <b>ⓘ</b> tippen und <b>„Im Share-Sheet anzeigen“</b> einschalten.</li>
+          <li>Aktion <b>„Inhalte von URL abrufen“</b> hinzufügen. Als URL eintragen:
+            <span class="lk-copy" id="lk-endpoint"></span></li>
+          <li>Darin auf „Mehr anzeigen“ tippen: <i>Methode</i> <b>POST</b>, unter <i>Header</i> <code>x-pp-token</code> mit deinem Schlüssel, <i>Hauptteil der Anforderung</i> <b>JSON</b> mit zwei Textfeldern: <code>title</code> = <b>Link</b> (genau so tippen) und <code>notes</code> = Variable <b>Kurzbefehl-Eingabe</b>.</li>
+          <li>Aktion <b>„Mitteilung anzeigen“</b> mit dem Text „Gespeichert“ anhängen.</li>
+        </ol>
+        <p class="muted small">Danach in Safari oder einer anderen App auf „Teilen“ tippen und „In Pichis speichern“ wählen.</p>
+      </details>
      </div>
 
      <!-- ===== Bücher ===== -->
@@ -2657,6 +2691,7 @@
   <script src="/js/fuel.js"></script>
   <script src="/js/radio.js"></script>
   <script src="/js/trips.js"></script>
+  <script src="/js/links.js"></script>
   <script src="/js/books.js"></script>
   <script src="/js/fitness.js"></script>
   <script src="/js/nutrition.js"></script>

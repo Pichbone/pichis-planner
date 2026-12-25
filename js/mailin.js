@@ -9,7 +9,7 @@
   const { sb, state, $, toast, escapeHtml, translateError } = PP;
 
   const mi = { active: false, address: "", configured: null, log: [], token: null, freshToken: "", senders: [], feedback: false, ready: false };
-  const KIND = { todo: ["✅", "Aufgabe", "#/aufgaben"], shopping: ["🛒", "Einkauf", "#/einkauf"], note: ["📝", "Notiz", "#/notizen"] };
+  const KIND = { todo: ["✅", "Aufgabe", "#/aufgaben"], shopping: ["🛒", "Einkauf", "#/einkauf"], note: ["📝", "Notiz", "#/notizen"], link: ["🔖", "Link", "#/links"] };
 
   async function call(action) {
     const { data, error } = await sb.functions.invoke("mailin", { body: { action } });
@@ -40,7 +40,8 @@
       : `<span class="muted">${mi.configured === false ? "Noch nicht eingerichtet – siehe Anleitung zu Schritt 14." : "Wird geladen …"}</span>`;
     $("#mi-plus").innerHTML = a ? `
       <li><code>${escapeHtml(plus(a, "einkauf"))}</code> → Einkaufsliste</li>
-      <li><code>${escapeHtml(plus(a, "notiz"))}</code> → Notiz</li>` : "";
+      <li><code>${escapeHtml(plus(a, "notiz"))}</code> → Notiz</li>
+      <li><code>${escapeHtml(plus(a, "link"))}</code> → Links</li>` : "";
 
     $("#mi-log").innerHTML = mi.log.length
       ? mi.log.map(l => {
