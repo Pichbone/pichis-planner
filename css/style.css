@@ -2280,3 +2280,6 @@ body.has-radio .toast, body.has-radio .fx-rest { bottom: calc(86px + env(safe-ar
 .news-undo { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 18; display: flex; align-items: center; gap: 16px; padding: 12px 18px; border-radius: 12px; background: var(--ink); color: var(--bg); box-shadow: var(--shadow); white-space: nowrap; }
 .news-undo .link { color: inherit; font-weight: 700; text-decoration: underline; margin: 0; align-self: auto; }
 body.has-radio .news-undo { bottom: calc(86px + env(safe-area-inset-bottom)); }
+.news-head > .muted { flex-shrink: 0; max-width: 45%; }
+.news-head-btns { gap: 0 14px; }
+.news-head-btns .link { padding-top: 5px; padding-bottom: 5px; margin: 0; }

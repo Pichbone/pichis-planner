@@ -205,6 +205,7 @@
         <span class="news-head-btns">
           <button type="button" class="link" id="btn-news-hideread">${nw.hideRead ? "👁 Gelesene zeigen" : "Gelesene ausblenden"}</button>
           ${unread ? `<button type="button" class="link" id="btn-news-allread">Alle gelesen</button>` : ""}
+          ${unread < all.length ? `<button type="button" class="link" id="btn-news-delread">🗑 Gelesene löschen</button>` : ""}
         </span>
       </div>
       ${shown.length ? `<ul class="news-list">${shown.map(itemHtml).join("")}</ul>`
@@ -326,6 +327,7 @@
       load(true);
     }
     if (b.id === "btn-news-allread") markAllRead(shown);
+    if (b.id === "btn-news-delread" && nw.data[nw.cat]) removeItems(nw.data[nw.cat].items.filter(it => isRead(it.link) && !isGone(it.link)));
     if (b.id === "btn-news-hideread") {
       nw.hideRead = !nw.hideRead;
       storageSet("pp_news_hideread", nw.hideRead ? "1" : "0");
@@ -340,21 +342,52 @@
 
   function hideUndo() { clearTimeout(undoTimer); undo = null; $("#news-undo").hidden = true; }
 
-  function removeItem(it) {
-    const old = nw.marks.get(it.link);
-    setMark(it, { read_at: GONE });
-    undo = { it, read_at: (old && old.read_at) || new Date().toISOString() };
-    $("#news-undo").hidden = false;
-    clearTimeout(undoTimer);
-    undoTimer = setTimeout(hideUndo, 6000);
+  // Lesezeit mehrerer Meldungen auf einmal setzen; rows: [{ it, read_at }]
+  async function setReadAt(rows) {
+    const now = new Date().toISOString();
+    const out = rows.map(({ it, read_at }) => {
+      const old = nw.marks.get(it.link) || {};
+      const img = it.image || old.image;
+      const row = {
+        link: it.link.slice(0, 1000), read_at, starred: !!old.starred,
+        title: String(it.title || old.title || "").slice(0, 300), source: String(it.source || old.source || "").slice(0, 120),
+        image: safe(img) ? String(img).slice(0, 1000) : "", published: it.published || old.published || null, updated_at: now
+      };
+      nw.marks.set(row.link, row);
+      return { user_id: uid(), ...row };
+    });
     render();
+    const { error } = await sb.from("rss_marks").upsert(out, { onConflict: "user_id,link" });
+    if (error) throw error;
   }
 
-  $("#btn-news-undo").addEventListener("click", () => {
+  async function removeItems(items) {
+    if (!items.length) return;
+    const before = items.map(it => ({ it, read_at: (nw.marks.get(it.link) || {}).read_at || new Date().toISOString() }));
+    const mine = undo = before;
+    $("#news-undo span").textContent = items.length === 1 ? "Meldung gelöscht" : `${items.length} Meldungen gelöscht`;
+    $("#news-undo").hidden = false;
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(hideUndo, items.length === 1 ? 6000 : 10000);
+    // Rückgängig wartet auf das Löschen, damit beides in der richtigen Reihenfolge ankommt
+    mine.saving = setReadAt(items.map(it => ({ it, read_at: GONE })));
+    try { await mine.saving; }
+    catch (err) {
+      // nicht gespeichert: Meldungen wieder zeigen
+      before.forEach(({ it, read_at }) => { const m = nw.marks.get(it.link); if (m) m.read_at = read_at; });
+      if (undo === mine) hideUndo();
+      render();
+      toast(translateError(err), true);
+    }
+  }
+
+  $("#btn-news-undo").addEventListener("click", async () => {
     if (!undo) return;
-    setMark(undo.it, { read_at: undo.read_at });
+    const rows = undo;
     hideUndo();
-    render();
+    try { await rows.saving; } catch { return; }
+    try { await setReadAt(rows.map(({ it, read_at }) => ({ it, read_at }))); }
+    catch (err) { toast(translateError(err), true); }
   });
 
   function swipeReset() {
@@ -396,7 +429,7 @@
     if (dx >= -90) { swipeReset(); return; }
     sw.li = sw.it = null; sw.on = false;
     li.firstElementChild.style.transform = "translateX(-110%)";
-    setTimeout(() => removeItem(it), 180);
+    setTimeout(() => removeItems([it]), 180);
   });
   list.addEventListener("pointercancel", swipeReset);
   // Nach dem Wischen nicht auch noch den Artikel öffnen
