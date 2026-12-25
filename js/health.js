@@ -23,7 +23,8 @@
   const hl = {
     active: false, drinks: [], week: [], presets: [], weights: [],
     ai: null,          // KI-Vorschlag, der noch bestätigt werden muss
-    editPresets: false, busy: false
+    editPresets: false, busy: false,
+    height: null       // Körpergröße in cm (für den BMI)
   };
   const me = () => state.session.user.id;
   const pad = n => String(n).padStart(2, "0");
@@ -37,6 +38,7 @@
 
   function sqlHint(err) {
     const m = (err && err.message) || "";
+    if (/height_cm/.test(m)) return "Bitte zuerst das SQL „BMI“ in Supabase ausführen.";
     return /health_|water_|weight_goal|does not exist|schema cache/.test(m) ? (/meal|kcal|relationship/.test(m) ? "Bitte zuerst das SQL „Getränke und Kalorien“ in Supabase ausführen." : "Bitte zuerst das SQL aus Schritt 44 in Supabase ausführen.") : translateError(err);
   }
 
@@ -45,11 +47,14 @@
   // ---------- Daten ----------
   async function loadAll() {
     const from = addDays(today(), -6);
-    const [dr, pr, wg] = await Promise.all([
+    const [dr, pr, wg, hg] = await Promise.all([
       sb.from("health_drinks").select(DRINK_COLS).eq("user_id", me()).gte("day", from).order("created_at", { ascending: false }),
       sb.from("health_drink_presets").select("*").eq("user_id", me()).order("created_at"),
-      sb.from("health_weight").select("*").eq("user_id", me()).order("day", { ascending: false }).limit(400)
+      sb.from("health_weight").select("*").eq("user_id", me()).order("day", { ascending: false }).limit(400),
+      sb.from("health_goals").select("height_cm").eq("user_id", me()).maybeSingle()
     ]);
+    if (hg.error) console.warn("Körpergröße:", hg.error);   // SQL fehlt noch: dann eben ohne BMI
+    else hl.height = hg.data && hg.data.height_cm ? +hg.data.height_cm : null;
     for (const r of [dr, pr, wg]) if (r.error) throw r.error;
     hl.week = dr.data.sort((a, b) => b.created_at.localeCompare(a.created_at));
     hl.drinks = hl.week.filter(d => d.day === today());
@@ -173,6 +178,13 @@
     </svg><p class="muted small">Punkte: einzelne Messungen · Linie: 7-Tage-Schnitt · letzte 90 Tage</p>`;
   }
 
+  // BMI nach WHO-Einteilung für Erwachsene
+  function bmiOf(kg) {
+    if (!hl.height || !kg) return null;
+    const v = Math.round(kg / (hl.height / 100) ** 2 * 10) / 10;
+    return { v, label: v < 18.5 ? "Untergewicht" : v < 25 ? "Normalgewicht" : v < 30 ? "Übergewicht" : "Adipositas" };
+  }
+
   function weekAvg(endDay) {
     const win = hl.weights.filter(w => w.day <= endDay && w.day > addDays(endDay, -7));
     return win.length ? win.reduce((a, w) => a + +w.kg, 0) / win.length : null;
@@ -186,6 +198,7 @@
     const last = hl.weights[0];
     const avgNow = weekAvg(today()), avgBefore = weekAvg(addDays(today(), -28));
     const trend = avgNow != null && avgBefore != null ? avgNow - avgBefore : null;
+    const bmi = last ? bmiOf(+last.kg) : null;
     const suggest = last ? Math.round(+last.kg * 35 / 100) * 100 : null;
 
     $("#hl-body").innerHTML = `
@@ -222,7 +235,10 @@
             ${avgNow != null ? `<div><span class="hl-stat">${kgText(avgNow)} kg</span><span class="muted small">7-Tage-Schnitt</span></div>` : ""}
             ${trend != null ? `<div><span class="hl-stat ${trend <= 0 ? "down" : "up"}">${trend > 0 ? "+" : ""}${kgText(trend)} kg</span><span class="muted small">seit 4 Wochen</span></div>` : ""}
             ${p.weight_goal ? `<div><span class="hl-stat">${kgText(Math.abs(+last.kg - +p.weight_goal))} kg</span><span class="muted small">bis zum Ziel ${kgText(p.weight_goal)}</span></div>` : ""}
-          </div>` : `<p class="muted small">Trag dein Gewicht ein – am besten morgens, immer zur gleichen Zeit.</p>`}
+            ${bmi ? `<div><span class="hl-stat">${kgText(bmi.v)}</span><span class="muted small">BMI · ${bmi.label}</span></div>` : ""}
+          </div>
+          ${bmi ? `<p class="muted small">Der BMI ist nur ein grober Richtwert für Erwachsene ab 18. Muskeln, Alter und Körperbau berücksichtigt er nicht.</p>`
+            : `<p class="small"><button type="button" class="link" id="btn-hl-height">📏 Größe eintragen und BMI anzeigen</button></p>`}` : `<p class="muted small">Trag dein Gewicht ein – am besten morgens, immer zur gleichen Zeit.</p>`}
         <form id="form-hl-weight" class="hl-weight-form" autocomplete="off">
           <input type="text" inputmode="decimal" name="kg" placeholder="${last ? kgText(last.kg) : "z. B. 84,5"}" aria-label="Gewicht in kg" required>
           <span>kg</span>
@@ -243,6 +259,9 @@
             <input type="number" name="goal" min="0.5" max="8" step="0.1" value="${(g / 1000).toFixed(1)}" required>
           </label>
           ${suggest ? `<p class="small"><button type="button" class="link" id="btn-hl-suggest" data-ml="${suggest}">Vorschlag für ${kgText(last.kg)} kg: ${liters(suggest)} l übernehmen</button> <span class="muted">(35 ml pro kg)</span></p>` : ""}
+          <label>Körpergröße (cm) <span class="hint">(für den BMI, nur für dich sichtbar)</span>
+            <input type="text" inputmode="decimal" name="height" value="${hl.height ? String(hl.height).replace(".", ",") : ""}" placeholder="z. B. 178">
+          </label>
           <label>Zielgewicht (kg) <span class="hint">(optional)</span>
             <input type="text" inputmode="decimal" name="weight_goal" value="${p.weight_goal ? kgText(p.weight_goal) : ""}" placeholder="z. B. 80">
           </label>
@@ -311,6 +330,14 @@
       hl.weights = hl.weights.filter(w => w.id !== id);
       render(); return;
     }
+    if (b.id === "btn-hl-height") {
+      hl.openSettings = true;
+      const f = $("#form-hl-settings");
+      f.closest("details").open = true;
+      f.height.scrollIntoView({ behavior: "smooth", block: "center" });
+      f.height.focus({ preventScroll: true });
+      return;
+    }
     if (b.id === "btn-hl-suggest") { $("#form-hl-settings").goal.value = (+b.dataset.ml / 1000).toFixed(1); return; }
   });
 
@@ -344,6 +371,15 @@
         if (wg != null && (wg < 20 || wg > 400)) throw new Error("Das Zielgewicht passt nicht.");
         const times = [f.t1.value, f.t2.value].filter(t => /^\d\d:\d\d$/.test(t)).sort();
         if (f.push.checked && !times.length) throw new Error("Bitte mindestens eine Uhrzeit für die Erinnerung angeben.");
+        let height = f.height.value.trim() ? num(f.height.value) : null;
+        if (height != null && height > 0 && height < 3) height *= 100;   // 1,78 m statt 178 cm
+        if (f.height.value.trim() && !(height >= 100 && height <= 230)) throw new Error("Bitte die Größe in cm eintragen, z. B. 178.");
+        height = height == null ? null : Math.round(height * 10) / 10;
+        if (height !== hl.height) {
+          const r = await sb.from("health_goals").upsert({ user_id: me(), height_cm: height }, { onConflict: "user_id" });
+          if (r.error) throw new Error(sqlHint(r.error));
+          hl.height = height;
+        }
         const upd = { water_goal_ml: g, weight_goal: wg != null ? Math.round(wg * 10) / 10 : null, water_push: f.push.checked, water_push_times: [...new Set(times)].join(",") || "15:00,18:00" };
         const { error } = await sb.from("profiles").update(upd).eq("id", me());
         if (error) throw new Error(sqlHint(error));
@@ -389,6 +425,6 @@
       else refreshTile();
     },
     refreshTile,
-    reset() { PP.nutrition.reset(); hl.drinks = []; hl.week = []; hl.presets = []; hl.weights = []; hl.ai = null; }
+    reset() { PP.nutrition.reset(); hl.drinks = []; hl.week = []; hl.presets = []; hl.weights = []; hl.ai = null; hl.height = null; }
   };
 })();
