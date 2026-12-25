@@ -1,0 +1,360 @@
+// =========================================================
+// Pichis Planner – Internetradio
+// Sender aus dem freien Verzeichnis radio-browser.info, Favoriten je Person.
+// Der Player hängt nicht an einer Ansicht: Er spielt weiter, wenn man in der App
+// den Bereich wechselt, und meldet sich beim Sperrbildschirm an (Media Session).
+// =========================================================
+
+(() => {
+  "use strict";
+
+  const PP = window.PP;
+  const { sb, state, $, toast, escapeHtml, storageGet, storageSet } = PP;
+
+  const SERVERS = ["https://de1.api.radio-browser.info", "https://all.api.radio-browser.info", "https://fi1.api.radio-browser.info"];
+  const MAX_FAVS = 40;
+  const RETRY = [1, 2, 4, 8, 15, 30];     // Sekunden bis zum nächsten Verbindungsversuch
+  const TABS = [
+    ["favs", "⭐ Favoriten"],
+    ["top", "Beliebt", { countrycode: "DE" }],
+    ["rlp", "Rheinland-Pfalz", { countrycode: "DE", state: "Rheinland-Pfalz" }],
+    ["he", "Hessen", { countrycode: "DE", state: "Hessen" }],
+    ["charts", "Charts", { countrycode: "DE", tag: "charts" }],
+    ["edm", "EDM", { tag: "edm" }],
+    ["dance", "Dance", { tag: "dance" }],
+    ["house", "House", { tag: "house" }],
+    ["news", "Nachrichten", { countrycode: "DE", tag: "news" }]
+  ];
+
+  const ra = { active: false, tab: null, query: "", list: [], cache: new Map(), loading: false, error: "", req: 0 };
+  // want = der Nutzer möchte hören; status = was gerade wirklich passiert
+  const pl = { station: null, want: false, status: "stopped", tries: 0, timer: null, stall: null, run: 0 };
+
+  const audio = new Audio();
+  audio.preload = "none";
+  // HLS-Sender (.m3u8) können nicht alle Browser abspielen – sonst gar nicht erst anbieten
+  const canHls = !!audio.canPlayType("application/vnd.apple.mpegurl");
+
+  // ---------- Favoriten und letzter Sender ----------
+  const favKey = () => `pp_radio_favs_${state.session ? state.session.user.id : ""}`;
+  const lastKey = () => `pp_radio_last_${state.session ? state.session.user.id : ""}`;
+  function readJson(key, fallback) { try { return JSON.parse(storageGet(key) || "null") || fallback; } catch { return fallback; } }
+
+  function favs() {
+    const p = state.profile;
+    if (p && Array.isArray(p.radio_favs)) return p.radio_favs;
+    const local = readJson(favKey(), []);
+    return Array.isArray(local) ? local : [];
+  }
+  const isFav = id => favs().some(s => s.id === id);
+
+  async function saveFavs(list) {
+    const p = state.profile;
+    storageSet(favKey(), JSON.stringify(list));
+    // Ohne die Spalte radio_favs gelten Favoriten nur auf diesem Gerät
+    if (!p || !("radio_favs" in p)) return;
+    const before = p.radio_favs;
+    p.radio_favs = list;
+    const { error } = await sb.from("profiles").update({ radio_favs: list }).eq("id", state.session.user.id);
+    if (error) {
+      if (p.radio_favs === list) { p.radio_favs = before; storageSet(favKey(), JSON.stringify(before || [])); render(); paintBar(); }
+      toast(PP.translateError(error), true);
+    }
+  }
+
+  function toggleFav(s) {
+    const list = favs();
+    if (isFav(s.id)) saveFavs(list.filter(x => x.id !== s.id));
+    else {
+      if (list.length >= MAX_FAVS) { toast(`Mehr als ${MAX_FAVS} Favoriten gehen nicht.`, true); return; }
+      saveFavs([...list, s]);
+    }
+    render();
+    paintBar();
+  }
+
+  // ---------- Senderverzeichnis ----------
+  const https = u => (/^https:\/\//i.test(String(u || "").trim()) ? String(u).trim() : "");
+
+  function toStation(x) {
+    const url = https(x.url_resolved) || https(x.url);
+    if (!url || !x.stationuuid || (x.hls && !canHls)) return null;
+    const name = String(x.name || "").replace(/^[\s\-_#*.|>]+/, "").replace(/\s+/g, " ").trim();
+    if (!name) return null;
+    return {
+      id: x.stationuuid, name: name.slice(0, 80), url, icon: https(x.favicon),
+      info: [x.state || x.country, String(x.tags || "").split(",").map(t => t.trim()).filter(Boolean).slice(0, 2).join(", "),
+        x.bitrate ? `${x.bitrate} kbit/s` : ""].filter(Boolean).join(" · ").slice(0, 90),
+      spam: name.length > 60
+    };
+  }
+
+  async function api(path) {
+    let last;
+    for (const server of SERVERS) {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 8000);
+      try {
+        const res = await fetch(server + path, { signal: ctl.signal });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return await res.json();
+      } catch (err) { last = err; }
+      finally { clearTimeout(t); }
+    }
+    throw last;
+  }
+
+  async function fetchStations(filter) {
+    const q = new URLSearchParams({ ...filter, is_https: "true", hidebroken: "true", order: "votes", reverse: "true", limit: "120" });
+    const seen = new Set(), out = [];
+    for (const x of await api("/json/stations/search?" + q)) {
+      const s = toStation(x);
+      if (!s) continue;
+      // Manche Sender stehen dutzendfach mit Werbetexten im Verzeichnis
+      const key = s.url.split("?")[0];
+      if (seen.has(key) || (s.spam && !filter.name)) continue;
+      seen.add(key);
+      delete s.spam;
+      out.push(s);
+      if (out.length >= 50) break;
+    }
+    return out;
+  }
+
+  async function loadTab() {
+    const my = ++ra.req;
+    ra.error = "";
+    ra.loading = false;
+    const tab = TABS.find(t => t[0] === ra.tab);
+    if (!ra.query && ra.tab === "favs") { ra.list = favs(); render(); return; }
+    const filter = ra.query ? { name: ra.query } : tab[2];
+    const key = JSON.stringify(filter);
+    if (ra.cache.has(key)) { ra.list = ra.cache.get(key); render(); return; }
+    ra.loading = true; ra.list = [];
+    render();
+    try {
+      const list = await fetchStations(filter);
+      ra.cache.set(key, list);
+      if (my !== ra.req) return;
+      ra.list = list;
+    } catch (err) {
+      console.warn("Radio:", err);
+      if (my !== ra.req) return;
+      ra.error = navigator.onLine ? "Das Senderverzeichnis antwortet gerade nicht." : "Keine Verbindung. Bitte Internet prüfen.";
+    }
+    ra.loading = false;
+    render();
+  }
+
+  // ---------- Player ----------
+  function setStatus(s) {
+    pl.status = s;
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = s === "stopped" ? "none" : pl.want ? "playing" : "paused";
+    paintBar();
+    paintRows();
+    paintTile();
+  }
+
+  function clearTimers() { clearTimeout(pl.timer); clearTimeout(pl.stall); pl.timer = pl.stall = null; }
+
+  // Verbindung (neu) aufbauen – bei Live-Radio immer frisch, damit nichts Altes nachläuft
+  function connect() {
+    clearTimers();
+    const run = ++pl.run;
+    setStatus("loading");
+    audio.src = pl.station.url;
+    watchStall();
+    const p = audio.play();
+    if (p) p.catch(err => {
+      if (run !== pl.run || !pl.want) return;
+      if (err.name === "NotAllowedError") { pl.want = false; clearTimers(); setStatus("paused"); toast("Bitte einmal auf ▶ tippen."); return; }
+      if (err.name !== "AbortError") reconnect();
+    });
+  }
+
+  function watchStall() {
+    clearTimeout(pl.stall);
+    pl.stall = setTimeout(() => { if (pl.want && pl.status !== "playing") reconnect(); }, 15000);
+  }
+
+  function reconnect() {
+    if (!pl.want || pl.timer) return;
+    clearTimeout(pl.stall);
+    if (pl.tries >= RETRY.length) {
+      pl.want = false;
+      clearTimers();
+      pl.run++;
+      audio.removeAttribute("src"); audio.load();
+      setStatus("paused");
+      toast(`„${pl.station.name}“ ist gerade nicht erreichbar.`, true);
+      return;
+    }
+    setStatus("loading");
+    pl.timer = setTimeout(() => { pl.timer = null; if (pl.want) connect(); }, RETRY[pl.tries++] * 1000);
+  }
+
+  function play(station) {
+    if (station) pl.station = station;
+    if (!pl.station) return;
+    pl.want = true;
+    pl.tries = 0;
+    storageSet(lastKey(), JSON.stringify(pl.station));
+    mediaInfo();
+    connect();
+    // Das Verzeichnis zählt Aufrufe für seine Beliebtheitsliste
+    if (station) fetch(`${SERVERS[0]}/json/url/${encodeURIComponent(station.id)}`).catch(() => { /* egal */ });
+  }
+
+  function pause() {
+    pl.want = false;
+    clearTimers();
+    audio.pause();
+    setStatus("paused");
+  }
+
+  function stop() {
+    pl.want = false;
+    pl.run++;
+    clearTimers();
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    pl.station = null;
+    if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
+    setStatus("stopped");
+  }
+
+  const toggle = () => (pl.want ? pause() : play());
+
+  // Nächster/voriger Favorit (Sperrbildschirm, Kopfhörer, Lenkrad)
+  function skip(dir) {
+    const list = favs();
+    if (!list.length) return;
+    const i = list.findIndex(s => pl.station && s.id === pl.station.id);
+    play(list[i < 0 ? 0 : (i + dir + list.length) % list.length]);
+  }
+
+  audio.addEventListener("playing", () => { if (!pl.want) return; clearTimers(); pl.tries = 0; setStatus("playing"); });
+  audio.addEventListener("waiting", () => { if (pl.want && !pl.timer) { setStatus("loading"); watchStall(); } });
+  audio.addEventListener("error", () => { if (pl.want && audio.getAttribute("src")) reconnect(); });
+  audio.addEventListener("ended", () => reconnect());
+  // Von außen angehalten (Anruf, Kopfhörer abgezogen, andere App spielt)
+  audio.addEventListener("pause", () => {
+    if (pl.want && pl.status === "playing" && !audio.ended && !audio.error) { pl.want = false; clearTimers(); setStatus("paused"); }
+  });
+  window.addEventListener("online", () => { if (pl.want && pl.status !== "playing") { pl.tries = 0; connect(); } });
+
+  function mediaInfo() {
+    if (!("mediaSession" in navigator) || !window.MediaMetadata) return;
+    const s = pl.station;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: s.name, artist: "Internetradio", album: "Pichis Planner",
+      artwork: [...(s.icon ? [{ src: s.icon }] : []), { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" }]
+    });
+  }
+  if ("mediaSession" in navigator) {
+    const on = (name, fn) => { try { navigator.mediaSession.setActionHandler(name, fn); } catch { /* kennt der Browser nicht */ } };
+    on("play", () => play());
+    on("pause", pause);
+    on("stop", stop);
+    on("nexttrack", () => skip(1));
+    on("previoustrack", () => skip(-1));
+  }
+
+  // ---------- Darstellung ----------
+  const icon = s => `<span class="ra-logo" aria-hidden="true">📻${s.icon ? `<img src="${escapeHtml(s.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>`;
+  const statusText = () => ({ loading: "Verbinde …", playing: "Läuft live", paused: "Angehalten" }[pl.status] || "");
+  const byId = id => [...ra.list, ...favs(), ...(pl.station ? [pl.station] : [])].find(s => s.id === id);
+
+  function render() {
+    if (!ra.active) return;
+    if (ra.tab === "favs" && !ra.query) ra.list = favs();
+    $("#ra-tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" class="chip${!ra.query && ra.tab === k ? " active" : ""}" data-ra-tab="${k}">${l}</button>`).join("");
+    const box = $("#ra-body");
+    if (ra.loading) { box.innerHTML = `<p class="muted cal-empty">Sender werden geladen …</p>`; return; }
+    if (ra.error) { box.innerHTML = `<div class="cal-empty"><p class="muted">${escapeHtml(ra.error)}</p><button type="button" class="btn btn-small" data-ra-retry>Nochmal versuchen</button></div>`; return; }
+    if (!ra.list.length) {
+      box.innerHTML = `<p class="muted cal-empty">${ra.query ? `Kein Sender zu „${escapeHtml(ra.query)}“ gefunden.` : ra.tab === "favs" ? "Noch keine Favoriten. Suche einen Sender und tippe auf ☆." : "Keine Sender gefunden."}</p>`;
+      return;
+    }
+    box.innerHTML = `<ul class="ra-list">${ra.list.map(s => `<li class="ra-row" data-ra-id="${escapeHtml(s.id)}">
+        <button type="button" class="ra-play" data-ra-play>${icon(s)}
+          <span class="ra-text"><span class="ra-name">${escapeHtml(s.name)}</span><span class="muted small ra-info" data-info="${escapeHtml(s.info || "")}"></span></span></button>
+        <button type="button" class="ra-star" data-ra-fav aria-pressed="${isFav(s.id)}" aria-label="${escapeHtml(s.name)} als Favorit">${isFav(s.id) ? "★" : "☆"}</button>
+      </li>`).join("")}</ul>
+      <p class="muted small ra-foot">Sender: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">radio-browser.info</a>${state.profile && !("radio_favs" in state.profile) ? " · Favoriten gelten nur auf diesem Gerät" : ""}</p>`;
+    paintRows();
+  }
+
+  function paintRows() {
+    if (!ra.active) return;
+    document.querySelectorAll("#ra-body .ra-row").forEach(el => {
+      const on = !!pl.station && el.dataset.raId === pl.station.id;
+      el.classList.toggle("on", on);
+      const info = el.querySelector(".ra-info");
+      info.textContent = on ? statusText() : info.dataset.info;
+    });
+  }
+
+  function paintBar() {
+    const bar = $("#radio-bar"), s = pl.station;
+    bar.hidden = !s;
+    document.body.classList.toggle("has-radio", !!s);
+    if (!s) return;
+    if (bar.dataset.id !== s.id) { bar.dataset.id = s.id; $("#rb-logo").innerHTML = icon(s); $("#rb-name").textContent = s.name; }
+    $("#rb-status").textContent = statusText();
+    const b = $("#rb-toggle");
+    b.textContent = pl.want ? "⏸\uFE0E" : "▶\uFE0E";
+    b.setAttribute("aria-label", pl.want ? "Radio anhalten" : "Radio abspielen");
+    b.classList.toggle("loading", pl.status === "loading");
+  }
+
+  function paintTile() {
+    const el = $("#tile-ra-status");
+    if (!el) return;
+    const last = pl.station || readJson(lastKey(), null);
+    el.textContent = pl.want && pl.station ? `▶\uFE0E ${pl.station.name}` : last ? last.name : "Sender hören";
+  }
+
+  // Kaputte Logos ausblenden (error steigt nicht auf, daher in der Capture-Phase)
+  document.addEventListener("error", e => {
+    if (e.target.tagName === "IMG" && e.target.closest(".ra-logo")) e.target.remove();
+  }, true);
+
+  $("#view-radio").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.raTab) { ra.tab = b.dataset.raTab; ra.query = ""; $("#ra-search").q.value = ""; loadTab(); return; }
+    if ("raRetry" in b.dataset) { loadTab(); return; }
+    const row = b.closest(".ra-row"), s = row && byId(row.dataset.raId);
+    if (!s) return;
+    if ("raFav" in b.dataset) toggleFav(s);
+    else if (pl.station && pl.station.id === s.id) toggle();
+    else play(s);
+  });
+
+  let typing;
+  function search() {
+    clearTimeout(typing);
+    const q = $("#ra-search").q.value.trim();
+    if (q === ra.query) return;
+    ra.query = q.length >= 2 ? q : "";
+    loadTab();
+  }
+  $("#ra-search").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(search, 450); });
+  $("#ra-search").addEventListener("submit", e => { e.preventDefault(); search(); $("#ra-search").q.blur(); });
+
+  $("#rb-toggle").addEventListener("click", toggle);
+  $("#rb-stop").addEventListener("click", stop);
+
+  PP.modules.radio = {
+    enter() {
+      ra.active = true;
+      if (!ra.tab) ra.tab = favs().length ? "favs" : "top";
+      loadTab();
+    },
+    leave() { ra.active = false; },   // Wiedergabe läuft bewusst weiter
+    refreshTile() { paintTile(); },
+    reset() { stop(); ra.tab = null; ra.query = ""; ra.list = []; $("#ra-search").reset(); }
+  };
+})();

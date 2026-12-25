@@ -222,6 +222,7 @@
     "urlaub": { id: "trips", title: "Urlaub & Packlisten", module: "trips" },
     "fussball": { id: "football", title: "Bundesliga", module: "football" },
     "tanken": { id: "fuel", title: "Tankpreise", module: "fuel" },
+    "radio": { id: "radio", title: "Radio", module: "radio" },
     "buecher": { id: "books", title: "Bücher", module: "books" },
     "training": { id: "fitness", title: "Training", module: "fitness" },
     "gesundheit": { id: "health", title: "Gesundheit", module: "health" },

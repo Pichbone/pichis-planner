@@ -224,6 +224,11 @@
           <div class="tile-name">Tankpreise</div>
           <div class="tile-status" id="tile-fu-status">Preise ansehen</div>
         </a>
+        <a class="tile tile-active tile-radio" href="#/radio">
+          <div class="tile-icon">📻</div>
+          <div class="tile-name">Radio</div>
+          <div class="tile-status" id="tile-ra-status">Sender hören</div>
+        </a>
         <a class="tile tile-active tile-books" href="#/buecher">
           <div class="tile-icon">📚</div>
           <div class="tile-name">Bücher</div>
@@ -533,6 +538,15 @@
       <div id="fu-body"></div>
      </div>
 
+     <!-- ===== Internetradio ===== -->
+     <div id="view-radio" class="view" hidden>
+      <form id="ra-search" class="ra-search" role="search" autocomplete="off">
+        <input type="search" name="q" placeholder="🔎 Sender suchen, z. B. hr3" aria-label="Sender suchen" enterkeyhint="search">
+      </form>
+      <div class="chips" id="ra-tabs"></div>
+      <div id="ra-body"></div>
+     </div>
+
      <!-- ===== Bücher ===== -->
      <div id="view-books" class="view" hidden>
       <div class="note-toolbar">
@@ -812,6 +826,14 @@
       </div>
      </div>
     </main>
+
+    <!-- Radio-Leiste: bleibt in allen Bereichen sichtbar, solange ein Sender gewählt ist -->
+    <div id="radio-bar" class="radio-bar" role="region" aria-label="Radio" hidden>
+      <a class="rb-open" href="#/radio"><span id="rb-logo"></span>
+        <span class="ra-text"><span class="rb-name" id="rb-name"></span><span class="rb-status" id="rb-status"></span></span></a>
+      <button type="button" class="icon-btn rb-toggle" id="rb-toggle" aria-label="Radio abspielen">▶&#xFE0E;</button>
+      <button type="button" class="icon-btn small" id="rb-stop" aria-label="Radio beenden">✕</button>
+    </div>
   </section>
 
   <!-- ===== Bearbeiten-Fenster (von unten) ===== -->
@@ -2591,6 +2613,7 @@
   <script src="/js/waste.js"></script>
   <script src="/js/football.js"></script>
   <script src="/js/fuel.js"></script>
+  <script src="/js/radio.js"></script>
   <script src="/js/trips.js"></script>
   <script src="/js/books.js"></script>
   <script src="/js/fitness.js"></script>
