@@ -224,6 +224,7 @@
     "tanken": { id: "fuel", title: "Tankpreise", module: "fuel" },
     "radio": { id: "radio", title: "Radio", module: "radio" },
     "rueckblick": { id: "yearreview", title: "Jahresrückblick", module: "yearreview" },
+    "budget": { id: "budget", title: "Budget", module: "budget" },
     "tv": { id: "tv", title: "TV-Merkliste", module: "tv" },
     "links": { id: "links", title: "Links", module: "links" },
     "buecher": { id: "books", title: "Bücher", module: "books" },

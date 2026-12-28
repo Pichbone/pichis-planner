@@ -2343,6 +2343,8 @@ async function buildBackup(admin: Any, userId: string) {
     rss_starred: () => own("rss_marks", { order: "link", filter: (q) => q.eq("starred", true) }),
     links: () => own("links", { optional: true }),
     tv_items: () => own("tv_items", { optional: true }),
+    budget_periods: () => own("budget_periods", { optional: true }),
+    budget_entries: () => own("budget_entries", { optional: true }),
     journal: () => own("journal_entries"),
     journal_images: () => own("journal_images"),
     my_day: () => own("my_day"),
@@ -2392,7 +2394,7 @@ async function buildBackup(admin: Any, userId: string) {
 }
 
 const BACKUP_LABELS: [string, string[]][] = [
-  ["Aufgaben", ["todos"]], ["Einkaufsartikel", ["shopping_items"]], ["Notizen", ["notes"]], ["Links", ["links"]], ["TV-Merkliste", ["tv_items"]],
+  ["Aufgaben", ["todos"]], ["Einkaufsartikel", ["shopping_items"]], ["Notizen", ["notes"]], ["Links", ["links"]], ["TV-Merkliste", ["tv_items"]], ["Budget-Buchungen", ["budget_entries"]],
   ["Geburtstage", ["birthdays"]], ["Kontakte", ["contacts"]], ["Wiki-Seiten", ["wiki_pages"]], ["Archiv-Dokumente (nur Angaben)", ["archive_docs"]],
   ["Medien", ["media"]], ["Bücher (nur Angaben)", ["books"]], ["Nachrichten", ["messages"]], ["Tagebuch-Einträge", ["journal"]], ["Mein-Tag-Gespräche", ["my_day"]],
   ["Rezepte", ["recipes"]], ["Essensplan-Einträge", ["meal_plan"]], ["Reisen und Packlisten", ["trips"]], ["Autos", ["cars"]], ["Tankungen und Autokosten", ["car_fuelings", "car_costs"]],

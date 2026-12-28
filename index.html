@@ -234,6 +234,11 @@
           <div class="tile-name">Radio</div>
           <div class="tile-status" id="tile-ra-status">Sender hören</div>
         </a>
+        <a class="tile tile-active tile-budget" href="#/budget">
+          <div class="tile-icon">💶</div>
+          <div class="tile-name">Budget</div>
+          <div class="tile-status" id="tile-bu-status">15. bis 14.</div>
+        </a>
         <a class="tile tile-active tile-tv" href="#/tv">
           <div class="tile-icon">📺</div>
           <div class="tile-name">TV-Merkliste</div>
@@ -565,6 +570,12 @@
      <div id="view-yearreview" class="view" hidden>
       <div class="yr-nav"><button type="button" class="icon-btn" id="btn-yr-prev" aria-label="Vorheriges Jahr">‹</button><strong id="yr-year"></strong><button type="button" class="icon-btn" id="btn-yr-next" aria-label="Nächstes Jahr">›</button></div>
       <div id="yr-body"></div>
+     </div>
+
+     <!-- ===== Budget ===== -->
+     <div id="view-budget" class="view" hidden>
+      <div class="yr-nav"><button type="button" class="icon-btn" id="btn-bu-prev" aria-label="Vorheriger Zeitraum">‹</button><strong id="bu-range"></strong><button type="button" class="icon-btn" id="btn-bu-next" aria-label="Nächster Zeitraum">›</button></div>
+      <div id="bu-body"></div>
      </div>
 
      <!-- ===== TV-Merkliste ===== -->
@@ -2716,6 +2727,7 @@
   <script src="/js/radio.js"></script>
   <script src="/js/trips.js"></script>
   <script src="/js/yearreview.js"></script>
+  <script src="/js/budget.js"></script>
   <script src="/js/tv.js"></script>
   <script src="/js/links.js"></script>
   <script src="/js/books.js"></script>
