@@ -1214,6 +1214,7 @@ type Digest = {
   deadlines: Any[];
   maildocs?: Any[];
   tv?: Any[];
+  budget?: Any | null;
 };
 
 // Fristen aus dem Archiv (Schritt 45)
@@ -1434,7 +1435,33 @@ async function collectDigest(admin: Any, userId: string, displayName: string, to
 
 function isEmpty(d: Digest) {
   return !d.events.length && !d.overdue.length && !d.dueToday.length && !d.shopping.length && !d.media.length &&
-    !d.birthdays.some((b: Any) => b.days === 0) && !d.dinner && !d.notes.length && !d.waste.length && !(d.deadlines || []).length && !(d.maildocs || []).length && !(d.tv || []).length;
+    !d.birthdays.some((b: Any) => b.days === 0) && !d.dinner && !d.notes.length && !d.waste.length && !(d.deadlines || []).length && !(d.maildocs || []).length && !(d.tv || []).length && !d.budget;
+}
+
+// Monatsbudget (15. bis 14.) für die tägliche Mail – gleiche Rechnung wie calc() in js/budget.js, in Cent
+async function collectBudget(admin: Any, userId: string, realToday: string) {
+  const startOf = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    const t = y * 12 + m - 1 - (d >= 15 ? 0 : 1);
+    return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, "0")}-15`;
+  };
+  const start = startOf(realToday), last = addDaysIso(startOf(addDaysIso(start, 31)), -1);
+  const { data: periods, error } = await admin.from("budget_periods").select("start_day, begin_day, amount").eq("user_id", userId)
+    .order("start_day", { ascending: false }).limit(12);
+  if (error) { console.warn("Budget:", error.message); return null; }   // SQL noch nicht eingespielt
+  if (!periods || !periods.length) return null;                          // nutzt das Budget nicht
+  const p = periods.find((x: Any) => x.start_day === start);
+  if (!p) return addDaysIso(start, 3) >= realToday ? { missing: true } : null;   // nur zu Beginn des Zeitraums erinnern
+  if (p.begin_day > realToday) return null;
+  const { data: list, error: e2 } = await admin.from("budget_entries").select("day, amount").eq("user_id", userId)
+    .gte("day", p.begin_day).lte("day", last).limit(1000);
+  if (e2) { console.warn("Budget:", e2.message); return null; }
+  const c = (v: Any) => Math.round(Number(v) * 100);
+  const before = c(p.amount) + (list || []).filter((x: Any) => x.day < realToday).reduce((a: number, x: Any) => a + c(x.amount), 0);
+  const booked = (list || []).filter((x: Any) => x.day === realToday).reduce((a: number, x: Any) => a + c(x.amount), 0);
+  const days = Math.max(1, daysBetween(realToday, last) + 1), rest = before + booked;
+  const daily = Math.max(0, Math.floor(before / days));
+  return { daily, booked, rest, days, last, left: before > 0 ? daily + booked : rest, tomorrow: days > 1 ? Math.max(0, Math.floor(rest / (days - 1))) : null };
 }
 
 // TV-Merkliste für die tägliche Mail. Ein TV-Abend reicht bis 5 Uhr früh.
@@ -1482,9 +1509,31 @@ function renderDigest(d: Digest, appUrl: string, mode: "today" | "tomorrow" = "t
       </tr>
     </table>`;
 
-  // Termine
   let eventsHtml = "";
   const textLines: string[] = [`${hello}, ${d.name}!`, T ? `Vorschau auf morgen: ${longDate(d.today)}` : `Dein Tag: ${longDate(d.today)}`, ""];
+
+  // Budget (ganz oben)
+  let budgetHtml = "";
+  if (d.budget) {
+    const b = d.budget, eur = (c: number) => (c / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+    const add = (left: string, main: string, sub: string, color = "#15803D") => {
+      textLines.push(`- ${left}: ${main}${sub ? " (" + sub + ")" : ""}`);
+      budgetHtml += row(esc(left), `<strong>${esc(main)}</strong>`, esc(sub), color);
+    };
+    textLines.push("BUDGET");
+    if (b.missing) add("Neu", "Neuer Zeitraum: bitte Budget eintragen", "in der App unter Budget", "#B7791F");
+    else {
+      const info = `noch ${eur(b.rest)} für ${b.days} ${b.days === 1 ? "Tag" : "Tage"}`;
+      if (b.rest < 0) add("Heute", `Budget um ${eur(-b.rest)} überzogen`, `bis ${shortDate(b.last)}`, "#B5402B");
+      else if (b.left < 0) add("Heute", `${eur(-b.left)} über dem Tagesbudget`, `Tagesbudget ${eur(b.daily)} · ${info}`, "#B5402B");
+      else add("Heute", `${eur(b.left)} ${b.booked ? "noch übrig" : "verfügbar"}`, `${b.booked ? `Tagesbudget ${eur(b.daily)} · ` : ""}${info}`);
+      if (T && b.tomorrow === null) add("Morgen", "Neuer Zeitraum beginnt", "Budget in der App eintragen", "#B7791F");
+      else if (T) add("Morgen", `${eur(b.tomorrow)} pro Tag`, "wenn heute nichts mehr dazukommt");
+    }
+    textLines.push("");
+  }
+
+  // Termine
   textLines.push("TERMINE");
   if (d.events.length) {
     eventsHtml = d.events.map((e) => {
@@ -1687,6 +1736,7 @@ function renderDigest(d: Digest, appUrl: string, mode: "today" | "tomorrow" = "t
   <tr><td style="font:600 12px -apple-system,Segoe UI,Arial,sans-serif;color:#6B706B;text-transform:uppercase;letter-spacing:.06em">Pichis Planner</td></tr>
   <tr><td style="padding:4px 0 2px;font:700 24px/1.25 Georgia,serif;color:#1F2A27">${esc(hello)}, ${esc(d.name)}!</td></tr>
   <tr><td style="font:15px -apple-system,Segoe UI,Arial,sans-serif;color:#6B706B">${T ? "Vorschau auf morgen · " : ""}${esc(longDate(d.today))}</td></tr>
+  ${budgetHtml ? section("💶", "Budget", budgetHtml) : ""}
   ${bdayHtml && d.birthdays[0].days === 0 ? section("🎂", "Geburtstage", bdayHtml) : ""}
   ${commuteHtml ? section("🚗", "Fahrzeit", commuteHtml) : ""}
   ${wasteHtml ? section("🗑️", "Müllabfuhr", wasteHtml) : ""}
@@ -1987,6 +2037,7 @@ async function sendDigestFor(admin: Any, profile: Any, today: string, force: boo
   const day = mode === "tomorrow" ? addDaysIso(today, 1) : today;
   const d = await collectDigest(admin, profile.id, profile.display_name || "", day, mode === "today");
   d.tv = await collectTv(admin, profile.id, day, mode);
+  d.budget = await collectBudget(admin, profile.id, today);
   if (!force && profile.digest_skip_empty && isEmpty(d)) return { sent: false, reason: "leer" };
 
   const mail = renderDigest(d, Deno.env.get("APP_URL") || "", mode);
