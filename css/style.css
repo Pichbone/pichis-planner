@@ -2393,3 +2393,10 @@ body.has-radio .news-undo { bottom: calc(86px + env(safe-area-inset-bottom)); }
 .bu-list { list-style: none; margin: 0 0 14px; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; } .bu-list li + li { border-top: 1px solid var(--line); }
 .bu-list button { width: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; } .bu-list button span { min-width: 0; overflow-wrap: anywhere; } .bu-list strong { white-space: nowrap; font-variant-numeric: tabular-nums; } .bu-list .plus { color: var(--bu); }
 .bu-foot .link { display: inline; margin: 0; }
+
+/* ---------- Impuls des Tages ---------- */
+.impulse-box { padding: 12px 14px; margin-bottom: 14px; }
+.impulse-box .td-head { margin: 0 0 4px; } .im-title { margin: 0 0 4px; font-size: 1.15rem; overflow-wrap: anywhere; }
+.im-text { margin: 0; white-space: pre-line; } .im-text.short { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.im-more { margin: 4px 0 0; padding: 4px 0; }
+.im-question { display: flex; gap: 8px; margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--green-soft); font-weight: 600; }
