@@ -238,7 +238,7 @@
     prev.innerHTML = safeUrl(it.image_url) ? `<img src="${escapeHtml(it.image_url)}" alt="" referrerpolicy="no-referrer">` : "";
   }
 
-  function openAdd() {
+  function openAdd(type) {
     md.editingId = null;
     md.picked = null;
     $("#media-sheet-title").textContent = "Medium hinzufügen";
@@ -247,9 +247,9 @@
     $("#form-media-search").reset();
     $("#form-media").reset();
     fillForm({});
-    setAddType(md.type !== "all" ? md.type : md.addType);
+    setAddType(type || (md.type !== "all" ? md.type : md.addType));
     openSheet("sheet-media");
-    setTimeout(() => $("#form-media-search").q.focus(), 50);
+    if (!type) setTimeout(() => $("#form-media-search").q.focus(), 50);
   }
 
   function openEdit(id) {
@@ -356,6 +356,9 @@
       btn.disabled = false;
     }
   });
+
+  // Derselbe Kino-Überblick direkt von der Seite „Neue Medien“ aus
+  if ($("#btn-media-kino")) $("#btn-media-kino").addEventListener("click", () => { openAdd("kino"); $("#btn-media-upcoming").click(); });
 
   $("#media-results").addEventListener("click", e => {
     const b = e.target.closest("[data-pick]");
