@@ -142,7 +142,7 @@
         <button type="button" class="chip${e.per_week ? " active" : ""}" data-rt-mode="week" aria-pressed="${!!e.per_week}">x-mal pro Woche</button></div>
       <div class="rt-pick" role="group" aria-label="${e.per_week ? "Anzahl pro Woche" : "Wochentage"}">${ALL.map(d => { const on = e.per_week ? e.per_week === d : e.days.includes(d);
         return `<button type="button" class="rt-day${on ? " on" : ""}" data-rt-pick="${d}" aria-pressed="${on}">${e.per_week ? d + "×" : WD[d - 1]}</button>`; }).join("")}</div>
-      <div class="btn-row"><button type="submit" class="btn btn-primary">Speichern</button><button type="button" class="btn btn-ghost" data-rt-cancel>Abbrechen</button>
+      <div class="btn-row"><button type="submit" class="btn btn-primary">Speichern</button><button type="button" class="btn btn-secondary" data-rt-cancel>Abbrechen</button>
         ${e.id ? `<button type="button" class="link danger-link" data-rt-del>Löschen</button>` : ""}</div>
     </form>`;
   }
