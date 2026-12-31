@@ -235,6 +235,11 @@
           <div class="tile-name">Radio</div>
           <div class="tile-status" id="tile-ra-status">Sender hören</div>
         </a>
+        <a class="tile tile-active tile-videos" href="#/musikvideos">
+          <div class="tile-icon">🎬</div>
+          <div class="tile-name">Musikvideos</div>
+          <div class="tile-status" id="tile-vi-status">Zufällig abspielen</div>
+        </a>
         <a class="tile tile-active tile-budget" href="#/budget">
           <div class="tile-icon">💶</div>
           <div class="tile-name">Budget</div>
@@ -577,6 +582,17 @@
       <div id="ra-sleep"></div>
       <div class="chips" id="ra-tabs"></div>
       <div id="ra-body"></div>
+     </div>
+
+     <!-- ===== Musikvideos ===== -->
+     <div id="view-videos" class="view" hidden>
+      <video id="vi-player" class="vi-player" controls playsinline preload="auto" x-webkit-airplay="allow"></video>
+      <div class="vi-head"><strong id="vi-title"></strong><span class="muted small" id="vi-count"></span></div>
+      <div id="vi-msg" class="vi-msg" role="status" hidden><p class="muted" id="vi-msg-text"></p><button type="button" class="btn btn-small" id="vi-retry" hidden>Nochmal versuchen</button></div>
+      <div class="vi-nav">
+        <button type="button" class="btn btn-small" id="vi-prev">⏮&#xFE0E; Zurück</button>
+        <button type="button" class="btn btn-primary" id="vi-next">Nächstes Video ⏭&#xFE0E;</button>
+      </div>
      </div>
 
      <!-- ===== Jahresrückblick ===== -->
@@ -2763,6 +2779,7 @@
   <script src="/js/football.js"></script>
   <script src="/js/fuel.js"></script>
   <script src="/js/radio.js"></script>
+  <script src="/js/videos.js"></script>
   <script src="/js/trips.js"></script>
   <script src="/js/yearreview.js"></script>
   <script src="/js/budget.js"></script>

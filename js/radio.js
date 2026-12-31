@@ -366,10 +366,11 @@
   function play(station) {
     if (station) pl.station = station;
     if (!pl.station) return;
+    if (PP.videos) PP.videos.pause();
     pl.want = true;
     pl.tries = 0;
     storageSet(lastKey(), JSON.stringify(pl.station));
-    mediaInfo();
+    bindMedia();
     connect();
     // Das Verzeichnis zählt Aufrufe für seine Beliebtheitsliste
     if (station) fetch(`${SERVERS[0]}/json/url/${encodeURIComponent(station.id)}`).catch(() => { /* egal */ });
@@ -453,12 +454,16 @@
   function mediaInfo() {
     if (!("mediaSession" in navigator) || !window.MediaMetadata) return;
     const s = pl.station;
+    if (!s) { navigator.mediaSession.metadata = null; return; }
     navigator.mediaSession.metadata = new MediaMetadata({
       title: s.name, artist: "Internetradio", album: "Pichis Planner",
       artwork: [...(s.icon ? [{ src: s.icon }] : []), { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" }]
     });
   }
-  if ("mediaSession" in navigator) {
+  // Die Musikvideos nutzen dieselben Tasten und geben sie danach zurück
+  function bindMedia() {
+    if (!("mediaSession" in navigator)) return;
+    mediaInfo();
     const on = (name, fn) => { try { navigator.mediaSession.setActionHandler(name, fn); } catch { /* kennt der Browser nicht */ } };
     on("play", () => play());
     on("pause", pause);
@@ -466,6 +471,8 @@
     on("nexttrack", () => skip(1));
     on("previoustrack", () => skip(-1));
   }
+  bindMedia();
+  PP.radio = { bindMedia, pause: () => { if (pl.want) pause(); } };
 
   // ---------- Darstellung ----------
   const icon = s => `<span class="ra-logo" aria-hidden="true">📻${s.icon ? `<img src="${escapeHtml(s.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>`;

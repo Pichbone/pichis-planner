@@ -2445,3 +2445,11 @@ body.has-radio .news-undo { bottom: calc(86px + env(safe-area-inset-bottom)); }
 .ou-day { padding: 10px 0; border-top: 1px solid var(--line); } .ou-day p { margin: 0 0 6px; } .ou-pick { font-weight: 600; font-size: 1.05rem; } .ou-pick .muted { font-weight: 400; } .ou-day .btn-row { align-items: center; } .ou-day .link { margin: 0 6px; } .ou-src { margin: 8px 0 0; } .ou-ok { color: var(--ou); font-weight: 600; }
 .ou-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; } .ou-card.is-done { opacity: .7; }
 .ou-main { display: flex; flex-direction: column; gap: 2px; padding: 12px 12px 4px; overflow-wrap: anywhere; } .ou-title { font-weight: 600; } .ou-note { white-space: pre-line; }
+
+/* ---------- Musikvideos ---------- */
+:root { --vi: #BE123C; --vi-soft: #FCE4E9; } @media (prefers-color-scheme: dark) { :root { --vi: #FB8FA5; --vi-soft: #33171E; } }
+.tile-videos { border-color: var(--vi); background: var(--vi-soft); } .tile-videos .tile-status { color: var(--vi); }
+.vi-player { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 75vh; background: #000; border-radius: 14px; }
+.vi-head { display: flex; flex-direction: column; gap: 2px; margin: 12px 2px; min-height: 44px; overflow-wrap: anywhere; } .vi-head strong { font-size: 1.1rem; }
+.vi-msg { margin-bottom: 12px; } .vi-msg p { margin: 0 0 8px; }
+.vi-nav { display: flex; gap: 10px; } .vi-nav .btn { flex: 1; }

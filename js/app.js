@@ -223,6 +223,7 @@
     "fussball": { id: "football", title: "Bundesliga", module: "football" },
     "tanken": { id: "fuel", title: "Tankpreise", module: "fuel" },
     "radio": { id: "radio", title: "Radio", module: "radio" },
+    "musikvideos": { id: "videos", title: "Musikvideos", module: "videos" },
     "rueckblick": { id: "yearreview", title: "Jahresrückblick", module: "yearreview" },
     "budget": { id: "budget", title: "Budget", module: "budget" },
     "tv": { id: "tv", title: "TV-Merkliste", module: "tv" },
