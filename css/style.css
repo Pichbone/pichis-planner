@@ -2451,5 +2451,5 @@ body.has-radio .news-undo { bottom: calc(86px + env(safe-area-inset-bottom)); }
 .tile-videos { border-color: var(--vi); background: var(--vi-soft); } .tile-videos .tile-status { color: var(--vi); }
 .vi-player { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 75vh; background: #000; border-radius: 14px; }
 .vi-head { display: flex; flex-direction: column; gap: 2px; margin: 12px 2px; min-height: 44px; overflow-wrap: anywhere; } .vi-head strong { font-size: 1.1rem; }
-.vi-msg { margin-bottom: 12px; } .vi-msg p { margin: 0 0 8px; }
+.vi-msg { margin-bottom: 12px; } .vi-msg p { margin: 0 0 8px; } .vi-detail { margin: 0 0 10px; padding: 10px 12px; font-size: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: 10px; user-select: text; -webkit-user-select: text; }
 .vi-nav { display: flex; gap: 10px; } .vi-nav .btn { flex: 1; }

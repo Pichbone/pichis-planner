@@ -6,8 +6,10 @@
 // Die Videos selbst lädt der Player direkt bei HiDrive – sie laufen weder
 // über Vercel noch über Supabase.
 //
-// Aktion (JSON { action }):
-//   list → { videos: [{ id, name, size }], token, expires_in }
+// Aktionen (JSON { action, ... }):
+//   list                → { videos: [{ id, name, size }], token, expires_in }
+//   url   { id, token } → { url } direkte Adresse eines Videos (6 Stunden gültig), zweiter Abspielweg
+//   check { id, token } → { lines } Diagnose, falls ein Video nicht läuft (ohne Zugangsdaten)
 //
 // Secrets: HIDRIVE_VIDEO_SHARE (Freigabelink des Ordners),
 //          HIDRIVE_VIDEO_PASS  (nur falls die Freigabe ein Passwort hat).
@@ -83,6 +85,44 @@ async function listVideos() {
   return { videos, ...access };
 }
 
+// Angaben aus der App prüfen, bevor sie an HiDrive gehen
+function target(body: Any) {
+  const id = String(body.id || ""), token = String(body.token || "");
+  if (!/^[\w.:-]{1,200}$/.test(id) || !/^[\w+\/=-]{1,500}$/.test(token)) throw new UserError("Ungültige Anfrage.");
+  return { id, token };
+}
+
+async function fileUrl(id: string, token: string) {
+  const res = await fetch(`${API}/file/url?${new URLSearchParams({ pid: id })}`, { headers: { Authorization: `Bearer ${token}` } });
+  const d: Any = await res.json().catch(() => ({}));
+  const url = Object.values(d || {}).find((v) => typeof v === "string" && /^https:\/\//.test(v)) as string | undefined;
+  return { status: res.status, url: url || "", msg: String(d?.msg || ""), fields: Object.keys(d || {}).join(",") };
+}
+
+// Die ersten Bytes auf verschiedenen Wegen anfordern und beschreiben, was HiDrive antwortet
+async function probe(label: string, url: string, headers: Record<string, string> = {}) {
+  try {
+    const res = await fetch(url, { headers: { ...headers, Range: "bytes=0-63" } });
+    const reader = res.body?.getReader();
+    const first = reader ? (await reader.read()).value || new Uint8Array() : new Uint8Array();
+    await reader?.cancel();
+    const text = new TextDecoder("latin1").decode(first.slice(0, 64));
+    const kind = text.slice(4, 8) === "ftyp" ? `MP4 (${text.slice(8, 12)})` : res.ok ? "kein MP4" : text.replace(/[^\x20-\x7e]/g, "").slice(0, 60);
+    const h = (n: string) => res.headers.get(n) || "-";
+    return `${label}: ${res.status} · ${h("content-type")} · Range ${h("content-range")} · CORP ${h("cross-origin-resource-policy")} · ${kind}`;
+  } catch (err) { return `${label}: ${(err as Error).name}`; }
+}
+
+async function check(id: string, token: string) {
+  const file = `${API}/file?${new URLSearchParams({ pid: id })}`;
+  const u = await fileUrl(id, token);
+  return { lines: [
+    await probe("Kopfzeile", file, { Authorization: `Bearer ${token}` }),
+    await probe("Adresse", `${file}&${new URLSearchParams({ access_token: token })}`),
+    u.url ? await probe("Direktadresse", u.url) : `Direktadresse: ${u.status} · ${u.msg || u.fields || "leer"}`,
+  ] };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Nur POST erlaubt." }, 405);
@@ -90,6 +130,12 @@ Deno.serve(async (req) => {
     await checkAccess(req);
     const body = await req.json().catch(() => ({}));
     if (body.action === "list") return json(await listVideos());
+    if (body.action === "check") { const t = target(body); return json(await check(t.id, t.token)); }
+    if (body.action === "url") {
+      const t = target(body), u = await fileUrl(t.id, t.token);
+      if (!u.url) throw new UserError(`HiDrive gibt keine Direktadresse heraus (${u.status}).`, 502);
+      return json({ url: u.url });
+    }
     throw new UserError("Unbekannte Aktion.");
   } catch (err) {
     console.error(err);

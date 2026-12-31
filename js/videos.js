@@ -12,7 +12,7 @@
   const { sb, state, $, storageGet, storageSet, translateError } = PP;
 
   const FILE = "https://api.hidrive.strato.com/2.1/file";
-  const vi = { active: false, list: [], token: "", until: 0, history: [], pos: -1, errors: 0, retried: false, run: 0, skip: null };
+  const vi = { active: false, list: [], token: "", until: 0, history: [], pos: -1, errors: 0, retried: false, direct: true, worked: false, run: 0, skip: null };
   const video = $("#vi-player");
   const playedKey = () => `pp_videos_played_${state.session ? state.session.user.id : ""}`;
   const title = v => v.name.replace(/\.[^.]+$/, "").replace(/_+/g, " ").trim();
@@ -36,6 +36,29 @@
     if (!vi.list.length) throw new Error("Im Ordner „Musikvideos“ liegen keine MP4-Videos.");
   }
 
+  // Weg 1: Datei mit Lesezugang in der Adresse. Weg 2: von HiDrive erzeugte Direktadresse.
+  const fileAddress = v => `${FILE}?${new URLSearchParams({ pid: v.id, access_token: vi.token })}`;
+  const ask = (action, v) => sb.functions.invoke("videos", { body: { action, id: v.id, token: vi.token } });
+  async function address(v) {
+    if (vi.direct) return fileAddress(v);
+    const { data, error } = await ask("url", v);
+    return !error && data && data.url ? data.url : fileAddress(v);
+  }
+
+  // Zeigt, was HiDrive wirklich antwortet (ohne Zugangsdaten)
+  async function diagnose(v, run) {
+    const e = video.error, lines = [`Player: Code ${e ? e.code : "-"} ${e && e.message ? e.message.slice(0, 120) : ""}`];
+    const ctl = new AbortController();
+    try { const r = await fetch(fileAddress(v), { signal: ctl.signal }); lines.push(`Browser: ${r.status} · ${r.headers.get("content-type") || "-"}`); }
+    catch (err) { lines.push(`Browser: ${err.name}`); }
+    ctl.abort();
+    const { data, error } = await ask("check", v).catch(error => ({ error }));
+    lines.push(...(!error && data && data.lines ? data.lines : ["HiDrive-Prüfung fehlt: bitte den neuen Code der Funktion „videos“ einsetzen."]));
+    if (run !== vi.run || !vi.active) return;
+    $("#vi-detail").textContent = lines.join("\n");
+    $("#vi-detail").hidden = false;
+  }
+
   function pickRandom() {
     const done = new Set(played()), last = vi.history[vi.history.length - 1];
     let rest = vi.list.filter(v => !done.has(v.id));
@@ -51,6 +74,7 @@
     $("#vi-msg").hidden = !text;
     $("#vi-msg-text").textContent = text || "";
     $("#vi-retry").hidden = !retry;
+    $("#vi-detail").hidden = true;
   }
 
   function paint() {
@@ -94,20 +118,27 @@
       return;
     }
     storageSet(playedKey(), JSON.stringify([...new Set([...played(), v.id])]));
-    video.src = `${FILE}?${new URLSearchParams({ pid: v.id, access_token: vi.token })}${at > 1 ? `#t=${at}` : ""}`;
     paint();
+    const src = await address(v);
+    if (run !== vi.run || !vi.active) return;
+    video.src = src + (at > 1 ? `#t=${at}` : "");
     mediaInfo(v);
     const p = video.play();
     if (p) p.catch(err => { if (run === vi.run && err.name === "NotAllowedError") message("Tippe im Video auf ▶, um zu starten."); });
   }
 
-  // Erst den Zugang erneuern und nochmal versuchen, dann zum nächsten Video
+  // Erst mit frischem Zugang auf dem anderen Weg versuchen, dann zum nächsten Video
   async function failed() {
     if (!vi.active || !video.getAttribute("src")) return;
     if (!navigator.onLine) { message("Keine Verbindung. Bitte Internet prüfen.", true); return; }
-    if (!vi.retried) { vi.retried = true; vi.until = 0; go(0); return; }
+    if (!vi.retried) { vi.retried = true; vi.until = 0; vi.direct = !vi.direct; go(0); return; }
     const v = current();
-    if (++vi.errors >= 3) { vi.errors = 0; message("Mehrere Videos ließen sich nicht abspielen. Bitte später nochmal versuchen.", true); return; }
+    if (++vi.errors >= 3 || !vi.worked) {                  // lief noch gar keins, liegt es nicht am Video
+      vi.errors = 0;
+      message("Die Videos lassen sich nicht abspielen. Bitte schick Claude die Angaben hier drunter.", true);
+      if (v) diagnose(v, vi.run);
+      return;
+    }
     message(`„${v ? title(v) : "Video"}“ lässt sich nicht abspielen. Weiter mit dem nächsten …`);
     vi.skip = setTimeout(() => go(1), 2000);
   }
@@ -132,7 +163,7 @@
     on("previoustrack", () => go(-1));
   }
 
-  video.addEventListener("playing", () => { vi.errors = 0; message(""); PP.radio.pause(); });
+  video.addEventListener("playing", () => { vi.errors = 0; vi.worked = true; message(""); PP.radio.pause(); });
   video.addEventListener("ended", () => { if (vi.active) go(1); });
   video.addEventListener("error", failed);
   $("#vi-next").addEventListener("click", () => go(1));
