@@ -155,7 +155,60 @@
     paintSleep();
     paintRows();
     paintTile();
+    vuRun();
   }
+
+  // ---------- LED-Anzeige ----------
+  // Bewusst nur eine Animation im Takt von ca. 120 Schlägen, keine Messung: Für echte Pegel müsste der
+  // Ton durch Web Audio laufen. Das sperren viele Sender, und am iPhone kann die Hintergrundwiedergabe abreißen.
+  const VU_LEDS = 20;
+  const vu = { frame: 0, last: 0, level: [0, 0], peak: [0, 0], hold: [0, 0], shown: [-1, -1], shownPeak: [-1, -1], leds: null };
+  const vuCalm = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function vuBuild() {
+    const box = $("#ra-vu");
+    box.innerHTML = ["L", "R"].map(c => `<div class="vu-row"><span class="vu-ch">${c}</span>${Array.from({ length: VU_LEDS }, (_, i) =>
+      `<i class="vu-led ${i >= VU_LEDS - 3 ? "red" : i >= VU_LEDS - 7 ? "yellow" : "green"}"></i>`).join("")}</div>`).join("");
+    vu.leds = [...box.querySelectorAll(".vu-row")].map(x => [...x.querySelectorAll(".vu-led")]);
+  }
+
+  function vuPaint(c) {
+    const n = Math.round(vu.level[c] * VU_LEDS), p = Math.round(vu.peak[c] * VU_LEDS) - 1;
+    if (n === vu.shown[c] && p === vu.shownPeak[c]) return;
+    vu.shown[c] = n; vu.shownPeak[c] = p;
+    vu.leds[c].forEach((el, i) => el.classList.toggle("on", i < n || i === p));
+  }
+
+  function vuStep(now) {
+    vu.frame = 0;
+    if (!ra.active || document.hidden) return;
+    const playing = pl.status === "playing" && pl.want;
+    if (now - vu.last >= 45) {
+      const dt = Math.min(0.2, (now - vu.last) / 1000);
+      vu.last = now;
+      const beat = (now / 500) % 1, bar = Math.floor(now / 500) % 4;
+      const base = 0.44 + 0.07 * Math.sin(now / 2700) + (bar === 0 ? 0.5 : 0.36) * Math.exp(-beat * 4) + 0.12 * Math.exp(-((beat + 0.5) % 1) * 7);
+      for (const c of [0, 1]) {
+        const target = !playing ? 0 : vuCalm.matches ? 0.5 : Math.max(0, Math.min(1, base + (Math.random() - 0.5) * 0.2));
+        // schnell hoch, langsam runter – wie bei einem echten Pegelmesser
+        vu.level[c] = target > vu.level[c] ? vu.level[c] + (target - vu.level[c]) * 0.7 : Math.max(target, vu.level[c] - 1.6 * dt);
+        if (vu.level[c] >= vu.peak[c]) { vu.peak[c] = vu.level[c]; vu.hold[c] = now + 600; }
+        else if (now > vu.hold[c]) vu.peak[c] = Math.max(vu.level[c], vu.peak[c] - 0.7 * dt);
+        vuPaint(c);
+      }
+    }
+    if (playing ? !vuCalm.matches || vu.level[0] < 0.49 : vu.peak[0] > 0 || vu.peak[1] > 0) vu.frame = requestAnimationFrame(vuStep);
+  }
+
+  // Läuft nur, solange der Radio-Bereich zu sehen ist (spart Akku)
+  function vuRun() {
+    if (!ra.active) return;
+    $("#ra-vu").hidden = !pl.station;
+    if (!pl.station) { vu.level = [0, 0]; vu.peak = [0, 0]; if (vu.leds) { vuPaint(0); vuPaint(1); } return; }
+    if (!vu.leds) vuBuild();
+    if (!vu.frame) vu.frame = requestAnimationFrame(vuStep);
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) vuRun(); });
 
   function clearTimers() { clearTimeout(pl.timer); clearTimeout(pl.stall); pl.timer = pl.stall = null; }
 
@@ -392,6 +445,7 @@
       ra.active = true;
       if (!ra.tab) ra.tab = favs().length ? "favs" : "top";
       loadTab();
+      vuRun();
     },
     leave() { ra.active = false; },   // Wiedergabe läuft bewusst weiter
     refreshTile() { paintTile(); },
