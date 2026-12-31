@@ -479,9 +479,15 @@
       return id;
     },
     changed: reload,
-    async todayKcal() {
-      const { data, error } = await sb.from("health_meals").select("kcal").eq("user_id", me()).eq("day", today());
-      return error || !data ? null : sum(data);
+    // Für die Kachel: heute gegessen und bis zum Tagesziel frei (free = null ohne Ziel)
+    async todayStatus() {
+      const [m, g] = await Promise.all([
+        sb.from("health_meals").select("kcal").eq("user_id", me()).eq("day", today()),
+        sb.from("health_goals").select("kcal_goal").eq("user_id", me()).maybeSingle()
+      ]);
+      if (m.error || !m.data) return { kcal: null, free: null };
+      const kcal = sum(m.data), goal = g.error || !g.data ? null : g.data.kcal_goal;
+      return { kcal, free: goal ? goal - kcal : null };
     },
     reset() { this.leave(); nu.rows = []; nu.goal = null; nu.ready = false; nu.error = ""; nu.text = ""; nu.openGoal = false; box().innerHTML = ""; }
   };

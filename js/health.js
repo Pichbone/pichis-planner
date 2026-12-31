@@ -396,8 +396,13 @@
     if (!el || !state.session) return;
     const { data, error } = await sb.from("health_drinks").select("water_ml").eq("user_id", me()).eq("day", today());
     if (error) { el.textContent = "Gewicht & Wasser"; return; }
-    const kcal = await PP.nutrition.todayKcal();
-    el.textContent = `💧 ${liters(sumWater(data || []))} / ${liters(goal())} l${kcal ? ` · 🍽️ ${Math.round(kcal).toLocaleString("de-DE")} kcal` : ""}`;
+    const n = await PP.nutrition.todayStatus();
+    const int = v => Math.round(v).toLocaleString("de-DE");
+    const parts = [`💧 ${liters(sumWater(data || []))} / ${liters(goal())} l`];
+    if (n.kcal) parts.push(`🍽️ ${int(n.kcal)} kcal`);
+    // Freie Kalorien nur mit Kalorienziel
+    if (n.free != null) parts.push(n.free >= 0 ? `noch ${int(n.free)} kcal frei` : `${int(-n.free)} kcal über Ziel`);
+    el.textContent = parts.join(" · ");
   }
   // Für das Fitnesstagebuch: letztes Gewicht
   PP.lastWeight = async () => {
