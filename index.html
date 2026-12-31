@@ -152,7 +152,7 @@
       </div>
 
       <form id="home-search" class="home-search" role="search" autocomplete="off">
-        <input type="search" name="q" placeholder="🔎 Alles durchsuchen" aria-label="Alles durchsuchen" enterkeyhint="search">
+        <input type="search" name="q" placeholder="🔎 Suchen oder fragen" aria-label="Alles durchsuchen oder eine Frage stellen" enterkeyhint="search">
       </form>
 
       <div class="yr-banner" id="yr-banner" hidden>
@@ -249,6 +249,11 @@
           <div class="tile-icon">🔄</div>
           <div class="tile-name">Routinen</div>
           <div class="tile-status" id="tile-rt-status">Gewohnheiten</div>
+        </a>
+        <a class="tile tile-active tile-outings" href="#/ausfluege">
+          <div class="tile-icon">🗺️</div>
+          <div class="tile-name">Ausflüge</div>
+          <div class="tile-status" id="tile-ou-status">Ideen sammeln</div>
         </a>
         <a class="tile tile-active tile-links" href="#/links">
           <div class="tile-icon">🔖</div>
@@ -568,6 +573,7 @@
         <input type="search" name="q" placeholder="🔎 Sender suchen, z. B. hr3" aria-label="Sender suchen" enterkeyhint="search">
       </form>
       <div id="ra-vu" class="ra-vu" aria-hidden="true" hidden></div>
+      <div id="ra-now" class="ra-now" aria-live="polite" hidden></div>
       <div id="ra-sleep"></div>
       <div class="chips" id="ra-tabs"></div>
       <div id="ra-body"></div>
@@ -608,6 +614,14 @@
         </label>
         <p class="muted small" id="rt-push-hint" hidden></p>
       </form>
+     </div>
+
+     <!-- ===== Ausflugsideen ===== -->
+     <div id="view-outings" class="view" hidden>
+      <button type="button" class="btn btn-primary rt-new" id="btn-ou-new">＋ Neue Idee</button>
+      <div id="ou-form"></div>
+      <div id="ou-sug"></div>
+      <div id="ou-items"></div>
      </div>
 
      <!-- ===== Links ===== -->
@@ -677,8 +691,9 @@
      <!-- ===== Suche ===== -->
      <div id="view-search" class="view" hidden>
       <div class="note-toolbar">
-        <input type="search" id="se-input" placeholder="Wonach suchst du?" aria-label="Alles durchsuchen" autocomplete="off" enterkeyhint="search">
+        <input type="search" id="se-input" placeholder="Suchwort oder Frage" aria-label="Alles durchsuchen" autocomplete="off" enterkeyhint="search">
       </div>
+      <div id="se-ask"></div>
       <div id="se-results"></div>
      </div>
 
@@ -926,6 +941,7 @@
       <a class="rb-open" href="#/radio"><span id="rb-logo"></span>
         <span class="ra-text"><span class="rb-name" id="rb-name"></span><span class="rb-status" id="rb-status"></span></span></a>
       <button type="button" class="icon-btn rb-toggle" id="rb-toggle" aria-label="Radio abspielen">▶&#xFE0E;</button>
+      <button type="button" class="icon-btn rb-song" id="rb-song" aria-label="Laufenden Titel merken" title="Titel merken" hidden>🎵</button>
       <button type="button" class="icon-btn small" id="rb-stop" aria-label="Radio beenden">✕</button>
     </div>
   </section>
@@ -2753,11 +2769,13 @@
   <script src="/js/tv.js"></script>
   <script src="/js/links.js"></script>
   <script src="/js/routines.js"></script>
+  <script src="/js/outings.js"></script>
   <script src="/js/books.js"></script>
   <script src="/js/fitness.js"></script>
   <script src="/js/nutrition.js"></script>
   <script src="/js/health.js"></script>
   <script src="/js/search.js"></script>
+  <script src="/js/ask.js"></script>
   <script src="/js/fridge.js"></script>
   <script src="/js/car.js"></script>
   <script src="/js/subs.js"></script>

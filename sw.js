@@ -1,6 +1,6 @@
 // Pichis Planner – Service Worker
 // Bei jeder Änderung an App-Dateien die Versionsnummer erhöhen.
-const CACHE = "pp-shell-v0.92.0";
+const CACHE = "pp-shell-v0.93.0";
 
 const SHELL = [
   "/",
@@ -46,11 +46,13 @@ const SHELL = [
   "/js/tv.js",
   "/js/links.js",
   "/js/routines.js",
+  "/js/outings.js",
   "/js/books.js",
   "/js/fitness.js",
   "/js/nutrition.js",
   "/js/health.js",
   "/js/search.js",
+  "/js/ask.js",
   "/js/fridge.js",
   "/js/car.js",
   "/js/subs.js",

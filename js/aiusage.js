@@ -16,7 +16,7 @@
     "claude-sonnet-5-5": { in: 2, out: 10 }
   };
   const ACTIONS = {
-    ask: "Frag das Wiki", compose: "Texte schreiben", myday: "Mein Tag", docmeta: "Archiv-Vorschläge",
+    ask: "Frag das Wiki", planner_find: "Frag deinen Planner (Suche)", planner: "Frag deinen Planner", compose: "Texte schreiben", myday: "Mein Tag", docmeta: "Archiv-Vorschläge",
     recipe: "Rezepte auslesen", nutrition: "Nährwerte", plan: "Tag planen", plancheck: "Planungs-Check",
     meal: "Ernährungstagebuch", note: "Notizen auswerten", notedoc: "Dokument aus Notiz"
   };

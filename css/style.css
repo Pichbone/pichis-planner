@@ -2428,3 +2428,20 @@ body.has-radio .news-undo { bottom: calc(86px + env(safe-area-inset-bottom)); }
 .rt-ideas, .rt-icons, .rt-mode { display: flex; flex-wrap: wrap; gap: 6px; } .rt-ideas .chip { font-size: .82rem; padding: 7px 11px; }
 .rt-ic { width: 42px; height: 42px; padding: 0; font-size: 1.25rem; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; } .rt-ic.on { border: 2px solid var(--rt); background: var(--rt-soft); }
 .rt-form .btn-row { align-items: center; } .rt-form .btn-row .link { margin: 0 4px; }
+
+/* ---------- Frag deinen Planner ---------- */
+#se-ask { margin-bottom: 14px; } .ask-go { width: 100%; } .ask-tip { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--green-soft); }
+.ask-card { border: 1px solid var(--green); } .ask-card .ask-text { overflow-wrap: anywhere; }
+.ask-ref { border: 0; cursor: pointer; font-family: inherit; } .ask-srcs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; } .ask-srcs .chip { font-size: .82rem; padding: 7px 11px; max-width: 100%; white-space: normal; text-align: left; } .ask-n { color: var(--green); font-weight: 700; }
+
+/* ---------- Radio: laufender Titel ---------- */
+.ra-now { display: flex; align-items: center; gap: 12px; min-height: 60px; margin-bottom: 12px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; } .ra-now .btn { flex-shrink: 0; }
+.ra-now-t { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; } .ra-songlink { text-decoration: none; }
+
+/* ---------- Ausflugsideen ---------- */
+:root { --ou: #3F6212; --ou-soft: #E8F1D6; } @media (prefers-color-scheme: dark) { :root { --ou: #B5D46E; --ou-soft: #252F16; } }
+.tile-outings { border-color: var(--ou); background: var(--ou-soft); } .tile-outings .tile-status { color: var(--ou); }
+#ou-form .card, .ou-sug { margin-bottom: 14px; } .ou-sug { border: 1px solid var(--ou); background: var(--ou-soft); }
+.ou-day { padding: 10px 0; border-top: 1px solid var(--line); } .ou-day p { margin: 0 0 6px; } .ou-pick { font-weight: 600; font-size: 1.05rem; } .ou-pick .muted { font-weight: 400; } .ou-day .btn-row { align-items: center; } .ou-day .link { margin: 0 6px; } .ou-src { margin: 8px 0 0; } .ou-ok { color: var(--ou); font-weight: 600; }
+.ou-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; } .ou-card.is-done { opacity: .7; }
+.ou-main { display: flex; flex-direction: column; gap: 2px; padding: 12px 12px 4px; overflow-wrap: anywhere; } .ou-title { font-weight: 600; } .ou-note { white-space: pre-line; }

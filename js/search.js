@@ -217,7 +217,7 @@
 
   $("#se-results").addEventListener("click", e => {
     const rec = e.target.closest("[data-se-recent]");
-    if (rec) { $("#se-input").value = rec.dataset.seRecent; run(rec.dataset.seRecent); return; }
+    if (rec) { $("#se-input").value = rec.dataset.seRecent; if (PP.askPlanner) PP.askPlanner.render(); run(rec.dataset.seRecent); return; }
     const b = e.target.closest("[data-se]");
     if (!b) return;
     const [g, i] = b.dataset.se.split(":");
@@ -236,6 +236,7 @@
       const q = e.target.q.value.trim();
       e.target.q.value = "";
       se.query = q;
+      se.fresh = true;   // Fragen von der Startseite gleich beantworten
       location.hash = "#/suche";
     });
   }
@@ -246,10 +247,12 @@
       const input = $("#se-input");
       input.value = se.query;
       run(se.query);
+      if (PP.askPlanner) PP.askPlanner.entered(se.query, se.fresh);
+      se.fresh = false;
       setTimeout(() => { input.focus(); if (se.query) input.select(); }, 80);
     },
     leave() { se.active = false; },
     resume() { if (se.active && se.query) { se.events = null; run(se.query); } },
-    reset() { se.query = ""; se.results = {}; se.events = null; }
+    reset() { if (PP.askPlanner) PP.askPlanner.reset(); se.query = ""; se.results = {}; se.events = null; }
   };
 })();

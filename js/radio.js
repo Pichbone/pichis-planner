@@ -23,7 +23,8 @@
     ["edm", "EDM", { tag: "edm" }],
     ["dance", "Dance", { tag: "dance" }],
     ["house", "House", { tag: "house" }],
-    ["news", "Nachrichten", { countrycode: "DE", tag: "news" }]
+    ["news", "Nachrichten", { countrycode: "DE", tag: "news" }],
+    ["songs", "🎵 Gemerkte Titel"]
   ];
 
   const ra = { active: false, tab: null, query: "", list: [], cache: new Map(), loading: false, error: "", req: 0 };
@@ -127,6 +128,12 @@
     ra.error = "";
     ra.loading = false;
     const tab = TABS.find(t => t[0] === ra.tab);
+    if (!ra.query && ra.tab === "songs") {
+      ra.list = []; render();
+      try { await loadSongs(); } catch (err) { if (my === ra.req) ra.error = songHint(err); }
+      if (my === ra.req) render();
+      return;
+    }
     if (!ra.query && ra.tab === "favs") { ra.list = favs(); render(); return; }
     const filter = ra.query ? { name: ra.query } : tab[2];
     const key = JSON.stringify(filter);
@@ -147,6 +154,113 @@
     render();
   }
 
+  // ---------- Laufender Titel (liest die Funktion „media“ aus dem Datenstrom) ----------
+  const now = { id: "", state: "", artist: "", song: "", title: "", at: 0, busy: null, timer: null };
+  const songs = { list: null, saving: false };
+  const songHint = err => (/radio_songs/.test((err && err.message) || "") && /exist|schema cache/.test(err.message) ? "Bitte zuerst das SQL „Ausflüge und Radiotitel“ in Supabase ausführen." : PP.translateError(err));
+
+  async function loadSongs() {
+    const { data, error } = await sb.from("radio_songs").select("*").eq("user_id", state.session.user.id).order("created_at", { ascending: false }).limit(500);
+    if (error) throw error;
+    songs.list = data;
+  }
+
+  function fetchNow() {
+    const s = pl.station;
+    if (!s) return Promise.resolve();
+    if (now.busy && now.id === s.id) return now.busy;
+    if (now.id !== s.id) Object.assign(now, { id: s.id, state: "", artist: "", song: "", title: "", at: 0 });
+    const job = (async () => {
+      const { data, error } = await sb.functions.invoke("media", { body: { action: "nowplaying", url: s.url } });
+      let msg = "";
+      if (error) { try { msg = (await error.context.json()).error || ""; } catch { /* egal */ } }
+      if (!pl.station || pl.station.id !== s.id) return;
+      now.at = Date.now();
+      if (error) { now.state = /Unbekannte Aktion/.test(msg) ? "setup" : "error"; now.title = ""; }
+      else Object.assign(now, { state: !data.supported ? "none" : data.title ? "ok" : "empty", title: data.title, artist: data.artist, song: data.song });
+    })().catch(err => { console.warn("Radiotitel:", err); if (now.id === s.id) { now.state = "error"; now.title = ""; } })
+      .finally(() => { if (now.busy === job) now.busy = null; paintNow(); });
+    now.busy = job;
+    paintNow();
+    return job;
+  }
+
+  // Alle 30 Sekunden, aber nur solange der Radio-Bereich zu sehen ist und der Sender Titel mitsendet
+  function watchNow() {
+    clearTimeout(now.timer);
+    paintNow();
+    if (!ra.active || document.hidden || !pl.station || pl.status !== "playing") return;
+    const same = now.id === pl.station.id;
+    if (same && (now.state === "none" || now.state === "setup")) return;
+    const wait = same && now.at ? Math.max(0, 30000 - (Date.now() - now.at)) : 0;
+    now.timer = setTimeout(() => fetchNow().then(watchNow), wait);
+  }
+  document.addEventListener("visibilitychange", watchNow);
+
+  const isSaved = () => !!songs.list && songs.list.some(x => x.title === (now.song || now.title) && x.artist === now.artist);
+  const NOW_TEXT = { none: "Dieser Sender sendet keinen Titel mit.", empty: "Gerade kein Titel, vielleicht läuft Werbung oder Moderation.", error: "Der Titel lässt sich gerade nicht abrufen.", setup: "Bitte zuerst den neuen Code der Funktion „media“ in Supabase einsetzen." };
+
+  function paintNow() {
+    if (!ra.active) return;
+    const box = $("#ra-now"), s = pl.station;
+    box.hidden = !s || pl.status !== "playing";
+    if (box.hidden) return;
+    const mine = now.id === s.id, good = mine && now.state === "ok";
+    box.innerHTML = `<span class="ra-now-t">${good ? `<strong>${escapeHtml(now.song || now.title)}</strong>${now.artist ? `<span class="muted small">${escapeHtml(now.artist)}</span>` : ""}` : `<span class="muted small">${mine && now.state ? NOW_TEXT[now.state] : "Titel wird gelesen …"}</span>`}</span>
+      ${good ? `<button type="button" class="btn btn-small" data-ra-song${isSaved() || songs.saving ? " disabled" : ""}>${isSaved() ? "✓ Gemerkt" : "🎵 Merken"}</button>` : ""}`;
+  }
+
+  // Passt der Treffer von Apple wirklich zum Titel?
+  const plain = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\(.*?\)|\[.*?\]|\b(feat|ft)\b.*$/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  function sameSong(r, artist, song) {
+    const a = plain(r.creator), t = plain(r.title), a2 = plain(artist), t2 = plain(song);
+    if (!t || !t2 || !(t.startsWith(t2) || t2.startsWith(t))) return false;
+    return a2.split(" ").filter(w => w.length > 2).some(w => a.split(" ").includes(w)) || (a2 !== "" && a === a2);
+  }
+
+  async function saveSong() {
+    if (songs.saving || !pl.station) return;
+    songs.saving = true; paintNow(); paintBar();
+    try {
+      // Der angezeigte Titel gilt; ist er zu alt (Leiste in anderen Bereichen), erst frisch lesen
+      if (now.id !== pl.station.id || now.state !== "ok" || Date.now() - now.at > 40000) await fetchNow();
+      if (!pl.station || now.id !== pl.station.id || now.state !== "ok") { toast(NOW_TEXT[now.state] || NOW_TEXT.error, true); return; }
+      const artist = now.artist, title = now.song || now.title, station = pl.station.name;
+      if (!songs.list) await loadSongs();
+      if (songs.list.some(x => x.title === title && x.artist === artist)) { toast(`„${title}“ hast du schon gemerkt.`); return; }
+      let url = "", image = "";
+      if (artist) {
+        const { data } = await sb.functions.invoke("media", { body: { action: "search", type: "song", q: `${artist} ${title}` } }).catch(() => ({}));
+        const r = ((data && data.results) || []).find(x => sameSong(x, artist, title));
+        if (r) { url = https(r.url); image = https(r.image_url); }
+      }
+      const { data, error } = await sb.from("radio_songs").insert({ title, artist, station, url, image }).select().single();
+      if (error) throw error;
+      songs.list.unshift(data);
+      toast(`🎵 Gemerkt: ${title}${artist ? " – " + artist : ""}`);
+      if (ra.tab === "songs") render();
+    } catch (err) { console.error(err); toast(songHint(err), true); }
+    finally { songs.saving = false; paintNow(); paintBar(); }
+  }
+
+  function songRows() {
+    if (!songs.list) return `<p class="muted cal-empty">Titel werden geladen …</p>`;
+    if (!songs.list.length) return `<p class="muted cal-empty">Noch nichts gemerkt. Läuft ein Lied, das dir gefällt, tippe auf 🎵 in der Radio-Leiste.</p>`;
+    return `<ul class="ra-list">${songs.list.map(x => `<li class="ra-row" data-ra-songid="${x.id}"><a class="ra-play ra-songlink" href="${escapeHtml(https(x.url) || `https://music.apple.com/de/search?term=${encodeURIComponent(`${x.artist} ${x.title}`.trim())}`)}" target="_blank" rel="noopener">
+        <span class="ra-logo" aria-hidden="true">🎵${https(x.image) ? `<img src="${escapeHtml(x.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>
+        <span class="ra-text"><span class="ra-name">${escapeHtml(x.title)}</span><span class="muted small ra-info">${escapeHtml([x.artist, x.station, new Date(x.created_at).toLocaleDateString("de-DE", { day: "numeric", month: "short" })].filter(Boolean).join(" · "))}</span></span></a>
+      <button type="button" class="ra-star" data-ra-songdel aria-label="${escapeHtml(x.title)} entfernen">✕</button></li>`).join("")}</ul>
+      <p class="muted small ra-foot">Antippen öffnet Apple Music.</p>`;
+  }
+  async function deleteSong(id) {
+    const x = songs.list.find(y => y.id === id);
+    if (!x || !confirm(`„${x.title}“ von der Liste entfernen?`)) return;
+    const { error } = await sb.from("radio_songs").delete().eq("id", id);
+    if (error) { toast(songHint(error), true); return; }
+    songs.list = songs.list.filter(y => y.id !== id);
+    render(); paintNow();
+  }
+
   // ---------- Player ----------
   function setStatus(s) {
     pl.status = s;
@@ -156,6 +270,7 @@
     paintRows();
     paintTile();
     vuRun();
+    watchNow();
   }
 
   // ---------- LED-Anzeige ----------
@@ -363,6 +478,7 @@
     if (ra.tab === "favs" && !ra.query) ra.list = favs();
     $("#ra-tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" class="chip${!ra.query && ra.tab === k ? " active" : ""}" data-ra-tab="${k}">${l}</button>`).join("");
     const box = $("#ra-body");
+    if (ra.tab === "songs" && !ra.query && !ra.error) { box.innerHTML = songRows(); return; }
     if (ra.loading) { box.innerHTML = `<p class="muted cal-empty">Sender werden geladen …</p>`; return; }
     if (ra.error) { box.innerHTML = `<div class="cal-empty"><p class="muted">${escapeHtml(ra.error)}</p><button type="button" class="btn btn-small" data-ra-retry>Nochmal versuchen</button></div>`; return; }
     if (!ra.list.length) {
@@ -399,6 +515,8 @@
     b.textContent = pl.want ? "⏸\uFE0E" : "▶\uFE0E";
     b.setAttribute("aria-label", pl.want ? "Radio anhalten" : "Radio abspielen");
     b.classList.toggle("loading", pl.status === "loading");
+    $("#rb-song").hidden = pl.status !== "playing";
+    $("#rb-song").disabled = songs.saving;
   }
 
   function paintTile() {
@@ -418,6 +536,8 @@
     if (!b) return;
     if (b.dataset.raTab) { ra.tab = b.dataset.raTab; ra.query = ""; $("#ra-search").q.value = ""; loadTab(); return; }
     if (b.dataset.raSleep) { const m = +b.dataset.raSleep; setSleep(m); toast(m ? `Das Radio geht in ${m} Minuten aus.` : "Timer ausgeschaltet."); return; }
+    if ("raSong" in b.dataset) { saveSong(); return; }
+    if ("raSongdel" in b.dataset) { deleteSong(b.closest("[data-ra-songid]").dataset.raSongid); return; }
     if ("raRetry" in b.dataset) { loadTab(); return; }
     const row = b.closest(".ra-row"), s = row && byId(row.dataset.raId);
     if (!s) return;
@@ -439,6 +559,7 @@
 
   $("#rb-toggle").addEventListener("click", toggle);
   $("#rb-stop").addEventListener("click", stop);
+  $("#rb-song").addEventListener("click", saveSong);
 
   PP.modules.radio = {
     enter() {
@@ -446,9 +567,11 @@
       if (!ra.tab) ra.tab = favs().length ? "favs" : "top";
       loadTab();
       vuRun();
+      watchNow();
+      if (!songs.list) loadSongs().then(paintNow).catch(() => { /* Meldung kommt beim Merken */ });
     },
-    leave() { ra.active = false; },   // Wiedergabe läuft bewusst weiter
+    leave() { ra.active = false; clearTimeout(now.timer); },   // Wiedergabe läuft bewusst weiter
     refreshTile() { paintTile(); },
-    reset() { stop(); ra.tab = null; ra.query = ""; ra.list = []; $("#ra-search").reset(); }
+    reset() { stop(); songs.list = null; ra.tab = null; ra.query = ""; ra.list = []; $("#ra-search").reset(); }
   };
 })();

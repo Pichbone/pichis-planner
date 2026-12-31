@@ -9,6 +9,7 @@
 // Aktionen (POST, JSON { action, ... }):
 //   search   – { type, q }  → Trefferliste (Kino: mit deutschem Kinostart)
 //   upcoming – {}  → Demnächst im Kino in Deutschland (braucht TMDB_API_KEY)
+//   nowplaying – { url }    → gerade laufender Titel eines Radiosenders
 //   preview  – { url }      → Titel, Bild, Datum usw. einer Webseite
 // =====================================================================
 
@@ -263,6 +264,69 @@ function metaContent(html: string, names: string[]) {
   return "";
 }
 
+// ---------------------------------------------------------------------
+// Radio: gerade laufender Titel (ICY-Metadaten im Datenstrom des Senders)
+// ---------------------------------------------------------------------
+async function nowPlaying(rawUrl: string) {
+  const none = { supported: false, title: "", artist: "", song: "" };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 9000);
+  try {
+    let res: Response | null = null, next = rawUrl.trim();
+    // Weiterleitungen selbst verfolgen, damit jede Adresse geprüft wird
+    for (let hop = 0; hop < 6; hop++) {
+      let url: URL;
+      try { url = new URL(next); } catch { throw new UserError("Das ist keine gültige Senderadresse."); }
+      if (!/^https?:$/.test(url.protocol) || blockedHost(url.hostname)) throw new UserError("Diese Adresse kann nicht geladen werden.");
+      res = await fetch(url, { redirect: "manual", signal: ctl.signal, headers: { "Icy-MetaData": "1", "User-Agent": "PichisPlanner/1.0", Accept: "*/*" } });
+      const loc = res.headers.get("location");
+      if (res.status < 300 || res.status >= 400 || !loc) break;
+      await res.body?.cancel();
+      next = new URL(loc, url).toString();
+      res = null;
+    }
+    if (!res) return none;
+    const every = Number(res.headers.get("icy-metaint"));
+    if (!res.ok || !res.body || !(every > 0 && every <= 262144)) { await res.body?.cancel(); return none; }
+
+    // Nach je „every“ Bytes Ton folgt ein Längenbyte (× 16) und dann der Text
+    const reader = res.body.getReader();
+    let audio = every, need = -1, got = 0, blocks = 0;
+    let meta = new Uint8Array(0);
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        let i = 0;
+        while (i < value.length) {
+          if (audio > 0) { const n = Math.min(audio, value.length - i); audio -= n; i += n; continue; }
+          if (need < 0) {
+            need = value[i++] * 16; got = 0; meta = new Uint8Array(need);
+            if (!need) { if (++blocks >= 6) return { ...none, supported: true }; need = -1; audio = every; }
+            continue;
+          }
+          const n = Math.min(need - got, value.length - i);
+          meta.set(value.subarray(i, i + n), got); got += n; i += n;
+          if (got === need) return parseIcy(meta);
+        }
+      }
+    } finally { reader.cancel().catch(() => {}); }
+    return none;
+  } catch (err) {
+    if (err instanceof UserError) throw err;
+    console.warn("Radiotitel:", (err as Error).message);
+    throw new UserError("Der Sender antwortet gerade nicht.", 502);
+  } finally { clearTimeout(timer); }
+}
+
+function parseIcy(bytes: Uint8Array) {
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { text = new TextDecoder("latin1").decode(bytes); }
+  const title = clip(decodeEntities((text.match(/StreamTitle='([\s\S]*?)';/) || [])[1] || "").replace(/\0/g, ""), 300);
+  const m = title.match(/^(.+?)\s+[-–]\s+(.+)$/);
+  return { supported: true, title, artist: m ? m[1].trim() : "", song: m ? m[2].trim() : "" };
+}
+
 async function preview(rawUrl: string) {
   let url: URL;
   try { url = new URL(rawUrl.trim()); } catch { throw new UserError("Das ist keine gültige Adresse."); }
@@ -362,6 +426,8 @@ Deno.serve(async (req) => {
       const results = await tmdbUpcoming();
       return json({ results, source: "tmdb" });
     }
+
+    if (body.action === "nowplaying") return json(await nowPlaying(String(body.url || "")));
 
     if (body.action === "preview") {
       return json(await preview(String(body.url || "")));

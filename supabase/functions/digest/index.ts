@@ -2413,6 +2413,8 @@ async function buildBackup(admin: Any, userId: string) {
     health_goals: () => own("health_goals", { order: "user_id" }),
     routines: () => own("routines", { optional: true }),
     routine_checks: () => own("routine_checks", { optional: true, order: "day" }),
+    outings: () => all("outings", { optional: true }),
+    radio_songs: () => own("radio_songs", { optional: true }),
     fit_exercises: () => own("fit_exercises"),
     fit_plans: () => own("fit_plans"),
     fit_plan_items: () => own("fit_plan_items"),
@@ -2459,7 +2461,7 @@ const BACKUP_LABELS: [string, string[]][] = [
   ["Medien", ["media"]], ["Bücher (nur Angaben)", ["books"]], ["Nachrichten", ["messages"]], ["Tagebuch-Einträge", ["journal"]], ["Mein-Tag-Gespräche", ["my_day"]],
   ["Rezepte", ["recipes"]], ["Essensplan-Einträge", ["meal_plan"]], ["Reisen und Packlisten", ["trips"]], ["Autos", ["cars"]], ["Tankungen und Autokosten", ["car_fuelings", "car_costs"]],
   ["Abos und Verträge", ["subscriptions"]], ["Wünsche und Geschenkideen", ["gift_wishes"]], ["Trainings", ["fit_sessions"]],
-  ["Gewichtseinträge", ["health_weight"]], ["Mahlzeiten", ["health_meals"]], ["Getränke", ["health_drinks"]], ["Routinen", ["routines"]],
+  ["Gewichtseinträge", ["health_weight"]], ["Mahlzeiten", ["health_meals"]], ["Getränke", ["health_drinks"]], ["Routinen", ["routines"]], ["Ausflugsideen", ["outings"]], ["Gemerkte Radiotitel", ["radio_songs"]],
 ];
 function backupCounts(b: Any): [string, number][] {
   return BACKUP_LABELS.map(([label, keys]) => [label, keys.reduce((n, k) => n + (b[k] || []).length, 0)] as [string, number]).filter(([, n]) => n);
