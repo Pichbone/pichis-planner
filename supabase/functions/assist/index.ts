@@ -61,6 +61,17 @@ const CORS = {
 };
 const MODELS = { haiku: "claude-haiku-5-5", sonnet: "claude-sonnet-5-5" };
 
+// Sonnet 5.5 lehnt ein erzwungenes Werkzeug (tool_choice "tool"/"any") mit Fehler 400 ab.
+// Dort gilt "auto"; der Auftrag, das Werkzeug zu benutzen, steht in jedem System-Text.
+// "between_tools" = ohne vorheriges Nachdenken, damit max_tokens für die Antwort reicht.
+function modelOptions(id, tools, tool_choice) {
+  const sonnet = id === MODELS.sonnet;
+  return {
+    ...(sonnet ? { thinking: { type: "between_tools" } } : {}),
+    ...(tools ? { tools, tool_choice: sonnet ? { type: "auto" } : tool_choice } : {}),
+  };
+}
+
 class UserError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
@@ -84,10 +95,11 @@ async function currentUser(admin, req) {
 async function claude({ model, system, messages, tools, tool_choice, max_tokens = 1500 }) {
   const key = Deno.env.get("ANTHROPIC_API_KEY");
   if (!key) throw new UserError("Secret ANTHROPIC_API_KEY fehlt.", 503);
+  const id = MODELS[model] || MODELS.haiku;
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODELS[model] || MODELS.haiku, max_tokens, system, messages, ...(tools ? { tools, tool_choice } : {}) }),
+    body: JSON.stringify({ model: id, max_tokens, system, messages, ...modelOptions(id, tools, tool_choice) }),
   });
   if (!res.ok) {
     const t = await res.text();
@@ -99,7 +111,11 @@ async function claude({ model, system, messages, tools, tool_choice, max_tokens 
     throw new UserError(`KI-Fehler (${res.status}): ${String(msg).slice(0, 160)}`, 502);
   }
   const data = await res.json();
-  await logUsage(MODELS[model] || MODELS.haiku, data.usage);
+  await logUsage(id, data.usage);
+  // Hat Sonnet nur Text geschrieben statt das Werkzeug zu benutzen: einmal mit Haiku, dort lässt es sich erzwingen
+  if (tools && id === MODELS.sonnet && data.stop_reason !== "max_tokens" && !(data.content || []).some((c) => c.type === "tool_use")) {
+    return claude({ model: "haiku", system, messages, tools, tool_choice, max_tokens });
+  }
   return data;
 }
 

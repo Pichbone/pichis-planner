@@ -24,6 +24,15 @@ const MODELS: Record<string, string> = {
   sonnet: "claude-sonnet-5-5",
 };
 
+// Sonnet 5.5 lehnt ein erzwungenes Werkzeug (tool_choice "tool") mit Fehler 400 ab.
+// Dort gilt "auto"; der Auftrag, das Werkzeug zu benutzen, steht im System-Text.
+// "between_tools" = ohne vorheriges Nachdenken, damit max_tokens für die Antwort reicht.
+function toolOptions(model: string, name: string) {
+  return model === "sonnet"
+    ? { thinking: { type: "between_tools" }, tool_choice: { type: "auto" } }
+    : { tool_choice: { type: "tool", name } };
+}
+
 const WEEKDAYS = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
 
 class UserError extends Error {
@@ -226,7 +235,7 @@ async function askClaude(input: ReturnType<typeof readInput>) {
       max_tokens: 2000,
       system: SYSTEM.replace("{BUFFER}", String(input.buffer)).replace("{DEFAULT}", String(input.defaultMinutes)),
       tools: [TOOL],
-      tool_choice: { type: "tool", name: "tagesplan" },
+      ...toolOptions(input.model, "tagesplan"),
       messages: [{ role: "user", content: buildPrompt(input, keyOf) }],
     }),
   });
@@ -435,7 +444,7 @@ ${docs.map((x: Any, i: number) => "- " + [
     headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
       model: MODELS[model], max_tokens: 7000, system: CHECK_SYSTEM,
-      tools: [CHECK_TOOL], tool_choice: { type: "tool", name: "planungscheck" },
+      tools: [CHECK_TOOL], ...toolOptions(model, "planungscheck"),
       messages: [{ role: "user", content: prompt }],
     }),
   });
@@ -448,7 +457,9 @@ ${docs.map((x: Any, i: number) => "- " + [
   }
   const data = await res.json();
   await logUsage(userId, MODELS[model], data.usage, "plancheck");
-  const out = ((data.content || []).find((c: Any) => c.type === "tool_use") || {}).input || {};
+  const block = (data.content || []).find((c: Any) => c.type === "tool_use");
+  if (!block) throw new UserError("Die KI hat keine Auswertung geliefert. Bitte nochmal versuchen.", 502);
+  const out = block.input || {};
 
   // Antwort prüfen: nur bekannte Einträge, nur gültige Werte, jeder höchstens einmal
   const pick = (list: Any, key: string, letter: string, src: Any[]) => {
