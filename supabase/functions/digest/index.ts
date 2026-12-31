@@ -2092,6 +2092,64 @@ async function wasteReminders(admin: Any, now: { date: string; time: string }) {
 }
 
 // ---------------------------------------------------------------------
+// Routinen: Erinnerung zur eingestellten Uhrzeit, wenn heute noch etwas offen ist
+// ---------------------------------------------------------------------
+// Offen ist: feste Tage – heute dran und nicht abgehakt; x-mal pro Woche – nur wenn es sonst nicht mehr aufgeht
+function openRoutines(routines: Any[], checks: Any[], date: string) {
+  const wd = (new Date(date + "T12:00:00Z").getUTCDay() + 6) % 7 + 1;   // 1 = Montag
+  return routines.filter((r: Any) => {
+    const mine = checks.filter((c: Any) => c.routine_id === r.id);
+    if (mine.some((c: Any) => c.day === date)) return false;
+    if (!r.per_week) return (r.days || []).includes(wd);
+    const missing = r.per_week - mine.length;
+    return missing > 0 && missing >= 8 - wd;
+  });
+}
+
+async function routineReminders(admin: Any, now: { date: string; time: string }) {
+  const result = { checked: 0, sent: 0 };
+  const { data: users, error } = await admin.from("profiles")
+    .select("id, routine_push_time, routine_push_last").eq("routine_push", true);
+  if (error) {
+    if (/routine_push/.test(error.message || "")) return result;   // SQL „Routinen-Erinnerung“ noch nicht eingespielt
+    throw error;
+  }
+  const due = (users || []).filter((p: Any) => p.routine_push_last !== now.date && String(p.routine_push_time || "20:00").slice(0, 5) <= now.time);
+  if (!due.length) return result;
+  const monday = addDaysIso(now.date, -((new Date(now.date + "T12:00:00Z").getUTCDay() + 6) % 7));
+  const { data: keyRow } = await admin.from("app_secrets").select("value").eq("key", "vapid").maybeSingle();
+  const keys = keyRow?.value;
+
+  for (const p of due) {
+    result.checked++;
+    await admin.from("profiles").update({ routine_push_last: now.date }).eq("id", p.id);
+    if (!keys?.publicKey) continue;
+    const [ro, ch] = await Promise.all([
+      admin.from("routines").select("id, name, icon, days, per_week").eq("user_id", p.id).order("created_at"),
+      admin.from("routine_checks").select("routine_id, day").eq("user_id", p.id).gte("day", monday).lte("day", now.date),
+    ]);
+    if (ro.error || ch.error) { console.warn("Routinen:", ro.error || ch.error); continue; }
+    const open = openRoutines(ro.data || [], ch.data || [], now.date);
+    if (!open.length) continue;
+    const title = open.length === 1 ? "🔄 Noch 1 Routine offen" : `🔄 Noch ${open.length} Routinen offen`;
+    const body = open.slice(0, 4).map((r: Any) => `${r.icon} ${r.name}`).join(", ") + (open.length > 4 ? ` und ${open.length - 4} mehr` : "");
+    const { data: subs } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", p.id);
+    const gone: string[] = [];
+    for (const s of subs || []) {
+      try {
+        const status = await sendPush(s, { title, body, url: "/#/routinen", tag: "routines-" + now.date }, keys, pushSubject(), 3 * 3600);
+        if (status === 404 || status === 410) gone.push(s.id);
+        else if (status >= 200 && status < 300) result.sent++;
+      } catch (err) {
+        console.warn("Routinen-Push fehlgeschlagen", err);
+      }
+    }
+    if (gone.length) await admin.from("push_subscriptions").delete().in("id", gone);
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------
 // Wasser: Erinnerung, wenn man hinter dem Trinkziel liegt (Schritt 44)
 // ---------------------------------------------------------------------
 async function waterReminders(admin: Any, now: { date: string; time: string }) {
@@ -2353,6 +2411,8 @@ async function buildBackup(admin: Any, userId: string) {
     health_drink_presets: () => own("health_drink_presets"),
     health_meals: () => own("health_meals"),
     health_goals: () => own("health_goals", { order: "user_id" }),
+    routines: () => own("routines", { optional: true }),
+    routine_checks: () => own("routine_checks", { optional: true, order: "day" }),
     fit_exercises: () => own("fit_exercises"),
     fit_plans: () => own("fit_plans"),
     fit_plan_items: () => own("fit_plan_items"),
@@ -2399,7 +2459,7 @@ const BACKUP_LABELS: [string, string[]][] = [
   ["Medien", ["media"]], ["Bücher (nur Angaben)", ["books"]], ["Nachrichten", ["messages"]], ["Tagebuch-Einträge", ["journal"]], ["Mein-Tag-Gespräche", ["my_day"]],
   ["Rezepte", ["recipes"]], ["Essensplan-Einträge", ["meal_plan"]], ["Reisen und Packlisten", ["trips"]], ["Autos", ["cars"]], ["Tankungen und Autokosten", ["car_fuelings", "car_costs"]],
   ["Abos und Verträge", ["subscriptions"]], ["Wünsche und Geschenkideen", ["gift_wishes"]], ["Trainings", ["fit_sessions"]],
-  ["Gewichtseinträge", ["health_weight"]], ["Mahlzeiten", ["health_meals"]], ["Getränke", ["health_drinks"]],
+  ["Gewichtseinträge", ["health_weight"]], ["Mahlzeiten", ["health_meals"]], ["Getränke", ["health_drinks"]], ["Routinen", ["routines"]],
 ];
 function backupCounts(b: Any): [string, number][] {
   return BACKUP_LABELS.map(([label, keys]) => [label, keys.reduce((n, k) => n + (b[k] || []).length, 0)] as [string, number]).filter(([, n]) => n);
@@ -3350,6 +3410,8 @@ async function runCron(admin: Any) {
   try { waste = await wasteReminders(admin, now); } catch (err) { console.error("Müll-Erinnerung:", err); }
   let water: Any = null;
   try { water = await waterReminders(admin, now); } catch (err) { console.error("Wasser-Erinnerung:", err); }
+  let routines: Any = null;
+  try { routines = await routineReminders(admin, now); } catch (err) { console.error("Routinen-Erinnerung:", err); }
   let deadlines: Any = null;
   try { deadlines = await deadlineReminders(admin, now); } catch (err) { console.error("Fristen-Erinnerung:", err); }
   let maildocs: Any = null;
@@ -3390,7 +3452,7 @@ async function runCron(admin: Any) {
       }
     }
   }
-  return { ...result, journal, birthdays, myday, todos, commute, backup, waste, water, deadlines, weekly, music, maildocs, tv };
+  return { ...result, journal, birthdays, myday, todos, commute, backup, waste, water, routines, deadlines, weekly, music, maildocs, tv };
 }
 
 // ---------------------------------------------------------------------

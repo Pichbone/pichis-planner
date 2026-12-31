@@ -215,6 +215,30 @@
     if (d.rtDay) { keepName(); toggle(r, d.rtDay); }
   });
 
+  // ---------- Erinnerung (verschickt die Funktion „digest“) ----------
+  async function pushActive() {
+    try { const reg = await navigator.serviceWorker.getRegistration(); return !!(reg && await reg.pushManager.getSubscription()); } catch { return false; }
+  }
+  async function renderPush() {
+    const p = state.profile || {}, f = $("#form-rt-push"), info = $("#rt-push-hint");
+    f.enabled.checked = !!p.routine_push;
+    f.time.value = p.routine_push_time ? String(p.routine_push_time).slice(0, 5) : "20:00";
+    $("#rt-push-time").hidden = !p.routine_push;
+    const missing = !!p.routine_push && !(await pushActive());
+    info.hidden = !missing;
+    info.textContent = missing ? "Mitteilungen sind auf diesem Gerät noch nicht eingeschaltet – Personen-Symbol oben rechts → „Mitteilungen aufs Handy“." : "";
+  }
+  $("#form-rt-push").addEventListener("submit", e => e.preventDefault());
+  $("#form-rt-push").addEventListener("change", async () => {
+    const f = $("#form-rt-push"), time = f.time.value || "20:00", now = new Date();
+    // Uhrzeit heute schon vorbei? Dann ab morgen erinnern.
+    const upd = { routine_push: f.enabled.checked, routine_push_time: time, routine_push_last: time <= `${pad(now.getHours())}:${pad(now.getMinutes())}` ? today() : null };
+    const { error } = await sb.from("profiles").update(upd).eq("id", me());
+    if (error) toast(/routine_push/.test(error.message || "") ? "Bitte zuerst das SQL „Routinen-Erinnerung“ in Supabase ausführen." : translateError(error), true);
+    else { Object.assign(state.profile, upd); toast(upd.routine_push ? `Erinnerung um ${time} Uhr, wenn noch etwas offen ist.` : "Erinnerung ausgeschaltet."); }
+    renderPush();
+  });
+
   // ---------- Modul ----------
   function paintTile() {
     const el = $("#tile-rt-status");
@@ -236,7 +260,7 @@
   }
 
   PP.modules.routines = {
-    enter() { rt.active = true; rt.edit = null; render(); reload(); },
+    enter() { rt.active = true; rt.edit = null; render(); renderPush(); reload(); },
     leave() { rt.active = false; rt.edit = null; },
     resume() { if (rt.active) reload(); else refreshTile(); },
     refreshTile,

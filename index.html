@@ -601,6 +601,13 @@
       <button type="button" class="btn btn-primary rt-new" id="btn-rt-new">＋ Neue Routine</button>
       <div id="rt-form"></div>
       <div id="rt-items"></div>
+      <form id="form-rt-push" class="card jn-reminder" autocomplete="off">
+        <label class="switch"><input type="checkbox" name="enabled"><span>⏰ Erinnern, wenn noch etwas offen ist</span></label>
+        <label id="rt-push-time" class="jn-reminder-time" hidden>um
+          <input type="time" name="time" step="900" value="20:00" required> Uhr
+        </label>
+        <p class="muted small" id="rt-push-hint" hidden></p>
+      </form>
      </div>
 
      <!-- ===== Links ===== -->
