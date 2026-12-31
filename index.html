@@ -245,6 +245,11 @@
           <div class="tile-name">TV-Merkliste</div>
           <div class="tile-status" id="tile-tv-status">Nichts verpassen</div>
         </a>
+        <a class="tile tile-active tile-routines" href="#/routinen">
+          <div class="tile-icon">🔄</div>
+          <div class="tile-name">Routinen</div>
+          <div class="tile-status" id="tile-rt-status">Gewohnheiten</div>
+        </a>
         <a class="tile tile-active tile-links" href="#/links">
           <div class="tile-icon">🔖</div>
           <div class="tile-name">Links</div>
@@ -589,6 +594,13 @@
       <p class="muted small tv-hint">Tippen oder diktieren. 15 Minuten vorher kommt eine Mitteilung, dazu steht die Sendung in deiner täglichen Mail.</p>
       <div id="tv-form"></div>
       <div id="tv-items"></div>
+     </div>
+
+     <!-- ===== Routinen ===== -->
+     <div id="view-routines" class="view" hidden>
+      <button type="button" class="btn btn-primary rt-new" id="btn-rt-new">＋ Neue Routine</button>
+      <div id="rt-form"></div>
+      <div id="rt-items"></div>
      </div>
 
      <!-- ===== Links ===== -->
@@ -2733,6 +2745,7 @@
   <script src="/js/budget.js"></script>
   <script src="/js/tv.js"></script>
   <script src="/js/links.js"></script>
+  <script src="/js/routines.js"></script>
   <script src="/js/books.js"></script>
   <script src="/js/fitness.js"></script>
   <script src="/js/nutrition.js"></script>

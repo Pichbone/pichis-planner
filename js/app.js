@@ -226,6 +226,7 @@
     "rueckblick": { id: "yearreview", title: "Jahresrückblick", module: "yearreview" },
     "budget": { id: "budget", title: "Budget", module: "budget" },
     "tv": { id: "tv", title: "TV-Merkliste", module: "tv" },
+    "routinen": { id: "routines", title: "Routinen", module: "routines" },
     "links": { id: "links", title: "Links", module: "links" },
     "buecher": { id: "books", title: "Bücher", module: "books" },
     "training": { id: "fitness", title: "Training", module: "fitness" },
