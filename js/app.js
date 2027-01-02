@@ -228,6 +228,7 @@
     "budget": { id: "budget", title: "Budget", module: "budget" },
     "tv": { id: "tv", title: "TV-Merkliste", module: "tv" },
     "routinen": { id: "routines", title: "Routinen", module: "routines" },
+    "zeiten": { id: "timetrack", title: "Zeiterfassung", module: "timetrack" },
     "ausfluege": { id: "outings", title: "Ausflugsideen", module: "outings" },
     "links": { id: "links", title: "Links", module: "links" },
     "buecher": { id: "books", title: "Bücher", module: "books" },

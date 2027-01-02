@@ -255,6 +255,11 @@
           <div class="tile-name">Routinen</div>
           <div class="tile-status" id="tile-rt-status">Gewohnheiten</div>
         </a>
+        <a class="tile tile-active tile-time" href="#/zeiten">
+          <div class="tile-icon">⏱️</div>
+          <div class="tile-name">Zeiterfassung</div>
+          <div class="tile-status" id="tile-zt-status">Start / Stop</div>
+        </a>
         <a class="tile tile-active tile-outings" href="#/ausfluege">
           <div class="tile-icon">🗺️</div>
           <div class="tile-name">Ausflüge</div>
@@ -630,6 +635,25 @@
         </label>
         <p class="muted small" id="rt-push-hint" hidden></p>
       </form>
+     </div>
+
+     <!-- ===== Zeiterfassung ===== -->
+     <div id="view-timetrack" class="view" hidden>
+      <div id="zt-hero"></div>
+      <div id="zt-form"></div>
+      <div id="zt-acts"></div>
+      <div class="btn-row zt-actions" id="zt-actions" hidden>
+        <button type="button" class="btn btn-primary" id="btn-zt-new">＋ Neue Tätigkeit</button>
+        <button type="button" class="btn btn-secondary" id="btn-zt-add">Zeit nachtragen</button>
+      </div>
+      <div id="zt-over" hidden>
+        <h2 class="section-title">Übersicht</h2>
+        <div class="chips" id="zt-modes" role="group" aria-label="Zeitraum"></div>
+        <div class="yr-nav"><button type="button" class="icon-btn" id="btn-zt-prev" aria-label="Vorheriger Zeitraum">‹</button><strong id="zt-range"></strong><button type="button" class="icon-btn" id="btn-zt-next" aria-label="Nächster Zeitraum">›</button></div>
+        <div id="zt-sums"></div>
+        <div id="zt-entries"></div>
+        <p class="muted small">🔒 Nur du siehst deine Zeiten. Tippe auf einen Eintrag, um ihn zu ändern oder zu löschen.</p>
+      </div>
      </div>
 
      <!-- ===== Ausflugsideen ===== -->
@@ -2787,6 +2811,7 @@
   <script src="/js/tv.js"></script>
   <script src="/js/links.js"></script>
   <script src="/js/routines.js"></script>
+  <script src="/js/timetrack.js"></script>
   <script src="/js/outings.js"></script>
   <script src="/js/books.js"></script>
   <script src="/js/fitness.js"></script>
